@@ -89,7 +89,8 @@ let LG = 0;
 const logo = w => { const k = 'lg' + (LG++); return `<svg width="${w}" height="${w}" viewBox="0 0 120 120" aria-label="Volta Classes logo" style="flex-shrink:0"><defs><linearGradient id="${k}a" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7C6CFF"/><stop offset="1" stop-color="#3B2FB5"/></linearGradient><radialGradient id="${k}b" cx="0.25" cy="0.15" r="0.8"><stop offset="0" stop-color="#fff" stop-opacity=".35"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient></defs><rect width="120" height="120" rx="34" fill="url(#${k}a)"/><rect width="120" height="120" rx="34" fill="url(#${k}b)"/><path d="M19 27 H40 L64 88 L60 104 Z" fill="#fff" fill-opacity=".72"/><path d="M77 18 H100 L83 51 H96 L60 104 L71 63 H58 Z" fill="#fff"/></svg>`; };
 
 /* ================= state ================= */
-const DEFAULT_SETTINGS = () => ({ classMins: 60, testHour: 19, absentAlerts: true, receiptName: 'Volta Classes', receiptPhone: '', feeStart: ymd(quarter(t0()).s) });
+const DEFAULT_SETTINGS = () => ({ classMins: 60, testHour: 19, absentAlerts: true, receiptName: 'Volta Classes', receiptPhone: '', feeStart: ymd(quarter(t0()).s), feesOn: false });
+const FEES = () => !!(D && D.settings && D.settings.feesOn);
 function emptyD() {
   return { v: 2, n: 1000, rc: 0, batches: [], students: [], sessions: [], att: {}, attx: {}, tests: [], scores: {}, smeta: {}, bills: [], pays: [], notes: [], hw: [], board: {}, notifs: [], settings: DEFAULT_SETTINGS(), sent: {}, _: {} };
 }
@@ -103,7 +104,7 @@ const DKEY = 'volta-demo-v2';
 function seed() {
   const R = mul(11), T = t0(), now = new Date(), q = quarter(T);
   const X = emptyD();
-  X.settings.feeStart = ymd(new Date(ayStart(T), 3, 1));
+  X.settings.feeStart = ymd(new Date(ayStart(T), 3, 1)); X.settings.feesOn = true;
   X.batches = [
     { id: 'b1', name: 'ICSE 10 Maths', color: '#6c4cf5', slots: [{ dow: 2, start: '17:00', mins: 60 }, { dow: 4, start: '17:00', mins: 60 }, { dow: 6, start: '17:00', mins: 60 }], fee: { type: 'session', rate: 200 } },
     { id: 'b2', name: 'ISC 11 Applied Maths', color: '#0d9488', slots: [{ dow: 1, start: '18:30', mins: 60 }, { dow: 3, start: '18:30', mins: 60 }], fee: { type: 'term', annual: 18000 } },
@@ -524,9 +525,10 @@ function topbar(title) {
   <button class="hbtn" data-act="notifs" aria-label="Notifications">${ic('bell')}${unread() ? '<i class="dot"></i>' : ''}</button>
   <button class="hbtn" data-act="menu" aria-label="Account and settings">${ic('sliders')}</button></div>`;
 }
-function nav() { return `<nav class="nav">${NAVS[U.role].map(([v, l, i]) => `<button data-act="go" data-v="${v}" class="${ui.view === v ? 'on' : ''}" ${ui.view === v ? 'aria-current="page"' : ''}>${ic(i)}${l}</button>`).join('')}</nav>`; }
+function nav() { return `<nav class="nav">${NAVS[U.role].filter(([v]) => v !== 'fees' || FEES()).map(([v, l, i]) => `<button data-act="go" data-v="${v}" class="${ui.view === v ? 'on' : ''}" ${ui.view === v ? 'aria-current="page"' : ''}>${ic(i)}${l}</button>`).join('')}</nav>`; }
 const loadingView = () => `<div class="loading"><div><div class="spin"></div>Loading…</div></div>`;
 function render() {
+  if (U && ui.view === 'fees' && !FEES()) ui.view = 'home';
   if (!U) { app.innerHTML = FIRE ? signinLive() : signinDemo(); return; }
   if (!U.role) { app.innerHTML = loadingView(); return; }
   if (U.role === 'none') { app.innerHTML = notLinked(); return; }
@@ -662,7 +664,7 @@ function pushCard() {
   if (!FIRE) return '';
   if (isIOS() && !standalone()) return `<button class="card" style="display:block;width:calc(100% - 32px);text-align:left" data-act="install"><div class="row" style="padding:2px 0"><span class="ic" style="color:var(--violet);background:var(--vsoft)">${ic('phone')}</span><div class="grow"><div class="a">Add Volta to your Home Screen</div><div class="b">Needed on iPhone for class reminders</div></div>${ic('chev')}</div></button>`;
   if (!('Notification' in window) || Notification.permission !== 'default') return '';
-  return `<button class="card" style="display:block;width:calc(100% - 32px);text-align:left" data-act="push"><div class="row" style="padding:2px 0"><span class="ic" style="color:var(--violet);background:var(--vsoft)">${ic('bell')}</span><div class="grow"><div class="a">Turn on reminders</div><div class="b">${U && U.role === 'student' ? 'Classes, tests, marks and homework' : 'Classes, tests, marks and fees'}</div></div><span class="pill p-v">Turn on</span></div></button>`;
+  return `<button class="card" style="display:block;width:calc(100% - 32px);text-align:left" data-act="push"><div class="row" style="padding:2px 0"><span class="ic" style="color:var(--violet);background:var(--vsoft)">${ic('bell')}</span><div class="grow"><div class="a">Turn on reminders</div><div class="b">${U && U.role === 'student' ? 'Classes, tests, marks and homework' : FEES() ? 'Classes, tests, marks and fees' : 'Classes, tests and marks'}</div></div><span class="pill p-v">Turn on</span></div></button>`;
 }
 function kidSwitch() {
   if (U.role !== 'parent' || (U.kids || []).length < 2) return '';
@@ -676,7 +678,7 @@ const PV = {
     const third = `<button class="st" data-act="go" data-v="marks"><div class="k">Batch rank</div><div class="v num">${r.rank ? '#' + r.rank : '-'}</div><span class="pill p-v">${r.of ? 'of ' + r.of : 'after tests'}</span></button>`;
     return `<div class="hero">${topbar()}<div class="hi">${greet()}${U.name ? ', ' + esc(FIRE ? first(U.name) : U.name) : ''}</div><div class="who"><b>${esc(first(st.name))}</b><span class="hchip">${esc(bname(st.b))}</span></div>${nextCard(st)}</div>
     ${statRow(st, third)}${kidSwitch()}${pushCard()}${trendCard(st)}
-    <button class="card" style="display:block;width:calc(100% - 32px);text-align:left" data-act="go" data-v="fees"><div class="row" style="padding:2px 0"><span class="ic" style="color:var(--amber);background:var(--asoft)">${ic('card')}</span><div class="grow"><div class="b">Fees · ${fx ? esc(fx.label) + (fx.running ? ' so far' : '') : 'all clear'}</div><div class="num" style="font-weight:800;font-size:20px">${mny(st.id, fx ? fx.left : 0)}</div></div>${fx ? (fx.state === 'due' ? `<span class="pill p-am">Due ${fD(fx.due, { day: 'numeric', month: 'short' })}</span>` : fpill(fx.state)) : fpill('paid')}</div></button>
+    ${FEES() ? `<button class="card" style="display:block;width:calc(100% - 32px);text-align:left" data-act="go" data-v="fees"><div class="row" style="padding:2px 0"><span class="ic" style="color:var(--amber);background:var(--asoft)">${ic('card')}</span><div class="grow"><div class="b">Fees · ${fx ? esc(fx.label) + (fx.running ? ' so far' : '') : 'all clear'}</div><div class="num" style="font-weight:800;font-size:20px">${mny(st.id, fx ? fx.left : 0)}</div></div>${fx ? (fx.state === 'due' ? `<span class="pill p-am">Due ${fD(fx.due, { day: 'numeric', month: 'short' })}</span>` : fpill(fx.state)) : fpill('paid')}</div></button>` : ''}
     <div class="card flush">${upcomingTestRow(st) || '<p class="empty">No tests scheduled.</p>'}</div>`;
   },
   sched() { const st = kid(), a = attStats(st.id, quarter(t0()).s);
@@ -740,10 +742,10 @@ const TV = {
       <div class="btns"><button class="btn full" data-act="addbatch">${ic('plus')}Create first batch</button></div></div>${pushCard()}`;
     return `<div class="hero">${topbar()}<div class="hi">${greet()},</div><div class="who"><b>${esc(FIRE ? first(U.name) : 'Darshan')}</b><span class="hchip">${fD(ymd(T), { weekday: 'long', day: 'numeric', month: 'short' })}</span></div>
     <div class="glassc"><div class="ring">${ringSvg(today.length ? held / today.length : 0)}<span class="num">${held}/${today.length}</span></div>
-    <div><div class="l">Today</div><div class="v">${today.length ? today.length + ' class' + (today.length > 1 ? 'es' : '') : 'No classes'}</div><div class="s">${tests.length} test${tests.length === 1 ? '' : 's'} this week · ${dueN} with fees due</div></div></div></div>
+    <div><div class="l">Today</div><div class="v">${today.length ? today.length + ' class' + (today.length > 1 ? 'es' : '') : 'No classes'}</div><div class="s">${tests.length} test${tests.length === 1 ? '' : 's'} this week${FEES() ? ` · ${dueN} with fees due` : ''}</div></div></div></div>
     <div class="stats">
       <button class="st" data-act="go" data-v="batches"><div class="k">Students</div><div class="v num">${D.students.length}</div><span class="pill p-v">${D.batches.length} batches</span></button>
-      <button class="st" data-act="go" data-v="fees"><div class="k">Overdue</div><div class="v num" style="font-size:${Object.keys(overT).length > 1 ? 14 : 18}px">${showSums(overT)}</div><span class="pill ${over ? 'p-co' : 'p-up'}">${over ? 'chase' : 'clear'}</span></button>
+      ${FEES() ? `<button class="st" data-act="go" data-v="fees"><div class="k">Overdue</div><div class="v num" style="font-size:${Object.keys(overT).length > 1 ? 14 : 18}px">${showSums(overT)}</div><span class="pill ${over ? 'p-co' : 'p-up'}">${over ? 'chase' : 'clear'}</span></button>` : `<button class="st" data-act="go" data-v="cal"><div class="k">Today</div><div class="v num">${today.length}</div><span class="pill p-v">classes</span></button>`}
       <button class="st" data-act="go" data-v="tests"><div class="k">Watch list</div><div class="v num">${W.length}</div><span class="pill ${W.length ? 'p-am' : 'p-up'}">students</span></button>
     </div>${pushCard()}
     <div class="sec"><h2>Today's classes</h2><button class="a" data-act="go" data-v="cal">Calendar</button></div>
@@ -796,7 +798,7 @@ const TV = {
     if (ui.batch && B(ui.batch)) return batchDetail(ui.batch);
     return `<div class="hero short">${topbar('Batches')}<div class="who" style="margin-top:14px;justify-content:space-between"><b>${D.batches.length} batches · ${D.students.length} students</b><button class="btn sm" data-act="addbatch">${ic('plus', 'width:16px;height:16px')}New batch</button></div></div>
     ${D.batches.map(b => { const ss = stuOf(b.id), ns = nextSession(b.id);
-      return `<button class="card" style="display:block;width:calc(100% - 32px);text-align:left" data-act="batch" data-id="${b.id}"><div class="ch"><span style="display:flex;gap:12px;align-items:center"><span class="ic" style="background:${b.color};color:#fff">${ic('users')}</span><span><b style="display:block">${esc(b.name)}</b><span class="small">${ss.length} student${ss.length === 1 ? '' : 's'} · ${esc(feeText(b))}</span></span></span>${ic('chev')}</div>
+      return `<button class="card" style="display:block;width:calc(100% - 32px);text-align:left" data-act="batch" data-id="${b.id}"><div class="ch"><span style="display:flex;gap:12px;align-items:center"><span class="ic" style="background:${b.color};color:#fff">${ic('users')}</span><span><b style="display:block">${esc(b.name)}</b><span class="small">${ss.length} student${ss.length === 1 ? '' : 's'}${FEES() ? ' · ' + esc(feeText(b)) : ''}</span></span></span>${ic('chev')}</div>
       <div class="small" style="margin-top:10px">Next: ${ns ? fD(ns.date) + ', ' + fT(ns.start) : 'none'}${makeupsOwed(b.id) ? ' · ' + makeupsOwed(b.id) + ' make-up owed' : ''}</div></button>`; }).join('') || '<div class="card"><p class="empty">No batches yet.</p></div>'}
     <div style="margin:14px 16px;display:flex;gap:10px"><button class="btn sec2" style="flex:1" data-act="addbatch">${ic('plus')}Add batch</button>${D.batches.length ? `<button class="btn sec2" style="flex:1" data-act="addstu">${ic('plus')}Add student</button>` : ''}</div>`;
   }
@@ -811,7 +813,7 @@ function sessRow(s) {
 function batchDetail(id) {
   const b = B(id), ss = stuOf(id), q = quarter(t0()), notes = D.notes.filter(n => n.b === id).sort((a, c) => pd(c.date) - pd(a.date));
   return `<div class="hero short">${topbar(b.name)}<button class="hchip" data-act="batch" data-id="" style="margin-top:14px;display:inline-flex;align-items:center;gap:4px;min-height:32px">${ic('back', 'width:16px;height:16px')}All batches</button>
-  <div class="who" style="margin-top:8px"><b>${esc(b.name)}</b></div><div class="hi" style="margin-top:2px">${(b.slots || []).length ? b.slots.map(s => `${DOWS[s.dow]} ${fT(s.start)} (${fMins(s.mins)})`).join(' · ') : 'No fixed timetable'}${b.slotsFrom && b.slotsFrom > ymd(t0()) ? ' from ' + fD(b.slotsFrom) : ''} · ${esc(feeText(b))}${b.fee.auto ? ' · classes count automatically' : ''}</div></div>
+  <div class="who" style="margin-top:8px"><b>${esc(b.name)}</b></div><div class="hi" style="margin-top:2px">${(b.slots || []).length ? b.slots.map(s => `${DOWS[s.dow]} ${fT(s.start)} (${fMins(s.mins)})`).join(' · ') : 'No fixed timetable'}${b.slotsFrom && b.slotsFrom > ymd(t0()) ? ' from ' + fD(b.slotsFrom) : ''}${FEES() ? ' · ' + esc(feeText(b)) : ''}${b.fee.auto ? ' · classes count automatically' : ''}</div></div>
   <div class="sec"><h2>Students</h2><span class="small">Attendance · average</span></div>
   <div class="card flush">${ss.length ? '' : '<p class="empty">No students yet. Add the first one below.</p>'}${ss.map(s => { const a = attStats(s.id, q.s);
     return `<button class="row" data-act="student" data-id="${s.id}"><span class="av" style="background:${b.color}22;color:${b.color}">${initials(s.name)}</span><div class="grow"><div class="a">${esc(s.name)}</div><div class="b">${esc(s.parentName || '')}${s.consent ? '' : ' · consent pending'}${s.optIn ? '' : ' · off leaderboard'}</div></div><div class="r"><div class="num" style="font-weight:800">${a.held ? a.pct + '%' : '-'}</div><div class="small">avg ${calcAvg(s.id)}%</div></div></button>`; }).join('')}</div>
@@ -918,7 +920,7 @@ function sheetStudent(sid) {
   const st = STU(sid); if (!st) return;
   const q = quarter(t0()), a = attStats(sid, q.s), f = feeSummary(sid);
   openSheet(`<div style="display:flex;gap:12px;align-items:center"><span class="av" style="width:52px;height:52px;font-size:18px;background:${bcolor(st.b)}22;color:${bcolor(st.b)}">${initials(st.name)}</span><div><h3>${esc(st.name)}</h3><p class="small">${esc(bname(st.b))}</p></div></div>
-  <div class="stats" style="margin:14px 0 0"><div class="st"><div class="k">Attendance</div><div class="v num">${a.held ? a.pct + '%' : '-'}</div></div><div class="st"><div class="k">Average</div><div class="v num">${calcAvg(sid)}%</div></div><div class="st"><div class="k">Fees due</div><div class="v num" style="font-size:16px">${mny(sid, f.overdue + f.due)}</div></div></div>
+  <div class="stats" style="margin:14px 0 0"><div class="st"><div class="k">Attendance</div><div class="v num">${a.held ? a.pct + '%' : '-'}</div></div><div class="st"><div class="k">Average</div><div class="v num">${calcAvg(sid)}%</div></div>${FEES() ? `<div class="st"><div class="k">Fees due</div><div class="v num" style="font-size:16px">${mny(sid, f.overdue + f.due)}</div></div>` : ''}</div>
   <div class="card flush" style="margin:12px 0 0">
    <div class="row"><span class="ic" style="color:var(--violet);background:var(--vsoft)">${ic('users')}</span><div class="grow"><div class="a">${esc(st.parentName || 'Parent')}</div><div class="b">${(st.parentEmails || []).map(esc).join(', ')}</div></div></div>
    <div class="row"><span class="ic" style="color:var(--mint);background:var(--msoft)">${ic('check')}</span><div class="grow"><div class="a">Parent consent</div><div class="b">${st.consent ? 'Given' + (st.consent.at ? ' ' + new Date(st.consent.at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '') : 'Waiting for the parent to sign in'}</div></div></div>
@@ -941,7 +943,7 @@ function sheetStudentForm(sid, bid, err, v) {
 }
 function sheetInvite(sid) {
   const st = STU(sid), url = CFG.appUrl || location.origin + location.pathname;
-  const msg = `Hello ${st.parentName || ''}, ${first(st.name)}'s classes are now on the Volta Classes app: schedule, attendance, marks and fees in one place.\n\n1. Open ${url}\n2. Tap "Sign in with Google" using ${(st.parentEmails || [])[0] || 'your Gmail'}\n3. Give consent, then tap "Add my child's login" in settings if ${first(st.name)} has a phone.\n\nOn iPhone, use Share > Add to Home Screen. On Android, tap Install app.`;
+  const msg = `Hello ${st.parentName || ''}, ${first(st.name)}'s classes are now on the Volta Classes app: schedule, attendance, marks${FEES() ? ' and fees' : ''} in one place.\n\n1. Open ${url}\n2. Tap "Sign in with Google" using ${(st.parentEmails || [])[0] || 'your Gmail'}\n3. Give consent, then tap "Add my child's login" in settings if ${first(st.name)} has a phone.\n\nOn iPhone, use Share > Add to Home Screen. On Android, tap Install app.`;
   openSheet(`<h3>Invite ${esc(st.parentName || 'the parent')}</h3><p class="small">Send this on WhatsApp. Only the email on file can open ${esc(first(st.name))}'s data.</p>
   <label class="field"><span>Message</span><textarea id="invmsg" rows="8">${esc(msg)}</textarea></label>
   <div class="btns"><button class="btn sec2" style="flex:1" data-act="copyinv">${ic('copy')}Copy</button><a class="btn" style="flex:1" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(msg)}">${ic('send')}WhatsApp</a></div>`);
@@ -989,9 +991,9 @@ function sheetBatch(v, err, id) {
   <div class="field"><span>Weekly classes: ${v.slots.length ? v.slots.length + ' a week · day, start time, minutes' : 'none (no fixed schedule)'}</span>${v.slots.map(slot).join('')}
   ${v.slots.length < 7 ? `<button type="button" class="btn sec2 full" style="margin-top:8px" data-act="addslot" data-id="${id || ''}">${ic('plus')}Add a weekly class</button>` : ''}</div>
   ${b ? `<label class="field"><span>Apply schedule changes from</span><input type="date" id="bfrom" value="${v.from || ymd(t0())}" min="${ymd(t0())}"></label>` : ''}
-  <label class="field"><span>Fees</span><select id="bf" data-act="bfee" data-id="${id || ''}"><option value="session" ${v.fee === 'session' ? 'selected' : ''}>Fixed fee per class, billed each quarter</option><option value="hourly" ${v.fee === 'hourly' ? 'selected' : ''}>Per hour, by class length, billed each quarter</option><option value="term" ${v.fee === 'term' ? 'selected' : ''}>Yearly fee in instalments</option></select></label>
+  <div style="${FEES() ? '' : 'display:none'}"><label class="field"><span>Fees</span><select id="bf" data-act="bfee" data-id="${id || ''}"><option value="session" ${v.fee === 'session' ? 'selected' : ''}>Fixed fee per class, billed each quarter</option><option value="hourly" ${v.fee === 'hourly' ? 'selected' : ''}>Per hour, by class length, billed each quarter</option><option value="term" ${v.fee === 'term' ? 'selected' : ''}>Yearly fee in instalments</option></select></label>
   <div class="grid2" style="grid-template-columns:1fr 1.6fr"><label class="field"><span>Currency</span><select id="bcur" data-act="bcur" data-id="${id || ''}"><option value="INR" ${v.cur === 'INR' ? 'selected' : ''}>₹ INR</option><option value="USD" ${v.cur === 'USD' ? 'selected' : ''}>$ USD</option></select></label>
-  <label class="field"><span>${v.fee === 'session' ? `Fee per class (${sym})` : v.fee === 'hourly' ? `Fee per hour (${sym})` : `Yearly fee (${sym})`}</span><input type="number" inputmode="decimal" step="0.01" id="bamt" value="${v.fee === 'term' ? v.annual : v.rate}"></label></div>
+  <label class="field"><span>${v.fee === 'session' ? `Fee per class (${sym})` : v.fee === 'hourly' ? `Fee per hour (${sym})` : `Yearly fee (${sym})`}</span><input type="number" inputmode="decimal" step="0.01" id="bamt" value="${v.fee === 'term' ? v.annual : v.rate}"></label></div></div>
   ${v.fee !== 'term' ? `<label class="chk" style="border:0"><input type="checkbox" id="bauto" ${v.auto ? 'checked' : ''}><span><b>Count booked classes as taken.</b> No attendance needed: a class is billed once it ends, unless you mark it as not held.</span></label>` : ''}
   ${err ? `<div class="warnbox">${esc(err)}</div>` : ''}
   <div class="btns"><button class="btn full" data-act="savebatch" data-id="${id || ''}">${b ? 'Save batch' : 'Create batch'}</button></div>`);
@@ -1021,6 +1023,7 @@ function sheetMenu() {
    <label class="field"><span>Test reminder</span><select id="sm2">${[18, 19, 20, 21].map(h => `<option value="${h}" ${h === D.settings.testHour ? 'selected' : ''}>${h - 12} pm, day before</option>`).join('')}</select></label></div>
    <label class="chk" style="border:0;margin-top:6px"><input type="checkbox" id="sm3" ${D.settings.absentAlerts ? 'checked' : ''}><span><b>Absent alerts.</b> Tell parents when you mark their child absent.</span></label>
    <div class="grid2"><label class="field"><span>Name on receipts</span><input id="sm4" value="${esc(D.settings.receiptName)}"></label><label class="field"><span>Phone on receipts</span><input id="sm5" value="${esc(D.settings.receiptPhone)}" inputmode="tel"></label></div>
+   <label class="chk" style="border:0;margin-top:6px"><input type="checkbox" id="sm7" ${FEES() ? 'checked' : ''}><span><b>Track fees.</b> Off: fees are hidden for you and parents, and no fee reminders go out.</span></label>
    <label class="field"><span>Track fees from</span><input type="date" id="sm6" value="${D.settings.feeStart}"></label>
    <div class="btns"><button class="btn full sec2" data-act="savesettings">Save settings</button></div>`;
   if (U.role === 'parent' && st) extra = `${(U.kids || []).length > 1 ? `<label class="field"><span>Child</span><select id="kidsel" data-act="kidsel">${U.kids.map(id => STU(id)).filter(Boolean).map(s => `<option value="${s.id}" ${s.id === U.child ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>` : ''}
@@ -1434,7 +1437,7 @@ const A = {
     } catch (e) { fail(e); }
   },
   savesettings: async () => {
-    const s = { classMins: +$('#sm1').value, testHour: +$('#sm2').value, absentAlerts: $('#sm3').checked, receiptName: $('#sm4').value.trim() || 'Volta Classes', receiptPhone: $('#sm5').value.trim(), feeStart: $('#sm6').value || D.settings.feeStart };
+    const s = { classMins: +$('#sm1').value, testHour: +$('#sm2').value, absentAlerts: $('#sm3').checked, receiptName: $('#sm4').value.trim() || 'Volta Classes', receiptPhone: $('#sm5').value.trim(), feesOn: $('#sm7').checked, feeStart: $('#sm6').value || D.settings.feeStart };
     try { await OPS.settings(s); closeSheet(); done(); toast('Settings saved'); } catch (e) { fail(e); }
   },
   optin: async el => { try { await OPS.optIn(U.child, el.checked); done(); toast(el.checked ? 'Name will show on the leaderboard' : 'Name kept off the leaderboard'); } catch (e) { fail(e); } },
