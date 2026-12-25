@@ -1,0 +1,133 @@
+rules_version = '2';
+
+// Volta Classes security rules.
+// Default: nothing is readable or writable unless a rule below allows it.
+// The tutor is identified by a verified Google email. Parents are matched by the
+// verified email the tutor saved on their child's record. Students are linked by
+// their Firebase user id, added only through a parent's one-time join code.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function email() { return request.auth.token.email.lower(); }
+    function verified() { return signedIn() && request.auth.token.email_verified == true; }
+    // __TUTOR_EMAIL__ below is filled in from the TUTOR_EMAIL GitHub secret at deploy time
+    function isTutor() { return verified() && email() in ['__TUTOR_EMAIL__']; }
+
+    function stu(sid) { return get(/databases/$(database)/documents/students/$(sid)).data; }
+    function isParentOf(sid) { return verified() && email() in stu(sid).parentEmails; }
+    function isStudentOf(sid) { return signedIn() && request.auth.uid in stu(sid).studentUids; }
+    function isFamily(sid) { return isParentOf(sid) || isStudentOf(sid); }
+
+    function bat(bid) { return get(/databases/$(database)/documents/batches/$(bid)).data; }
+    function isMember(bid) {
+      let b = bat(bid);
+      return (verified() && email() in b.memberEmails) || (signedIn() && request.auth.uid in b.memberUids);
+    }
+    function onlyChanged(keys) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys); }
+    function addsMe(field) {
+      return request.resource.data[field].toSet() == resource.data[field].toSet().union([request.auth.uid].toSet());
+    }
+    function validCode(code, sid) {
+      let c = get(/databases/$(database)/documents/joinCodes/$(code)).data;
+      return c.sid == sid && c.exp > request.time;
+    }
+
+    // App settings (reminder times, receipt name). Not personal.
+    match /settings/{id} {
+      allow read: if signedIn();
+      allow write: if isTutor();
+    }
+    match /counters/{id} {
+      allow read, write: if isTutor();
+    }
+
+    // Students. Parents and linked students can read their own record only.
+    match /students/{sid} {
+      allow get: if isTutor()
+        || (verified() && email() in resource.data.parentEmails)
+        || (signedIn() && request.auth.uid in resource.data.studentUids);
+      // searches: Firestore must be able to match the rule to the query, so compare the raw token email
+      allow list: if isTutor()
+        || (verified() && request.auth.token.email in resource.data.parentEmails)
+        || (signedIn() && request.auth.uid in resource.data.studentUids);
+      allow create, delete: if isTutor();
+      allow update: if isTutor()
+        // a parent may change only consent and the leaderboard choice
+        || (isParentOf(sid) && onlyChanged(['optIn', 'consent'])
+            && (!('consent' in request.resource.data) || request.resource.data.consent == null
+                || request.resource.data.consent.by == email()))
+        // a student links their own account with a valid join code
+        || (signedIn() && onlyChanged(['studentUids', 'joinCode']) && addsMe('studentUids')
+            && validCode(request.resource.data.joinCode, sid));
+
+      match /attendance/{id} { allow read: if isTutor() || isFamily(sid); allow write: if isTutor(); }
+      match /scores/{id}     { allow read: if isTutor() || isFamily(sid); allow write: if isTutor(); }
+      match /sfeed/{id}      { allow read: if isTutor() || isFamily(sid); allow write: if isTutor(); }
+      // fees and fee messages: parents only, never students
+      match /payments/{id}   { allow read: if isTutor() || isParentOf(sid); allow write: if isTutor(); }
+      match /bills/{id}      { allow read: if isTutor() || isParentOf(sid); allow write: if isTutor(); }
+      match /pfeed/{id}      { allow read: if isTutor() || isParentOf(sid); allow write: if isTutor(); }
+    }
+
+    // Batches and what the whole batch shares.
+    match /batches/{bid} {
+      allow read: if isTutor() || isMember(bid);
+      allow create, delete: if isTutor();
+      allow update: if isTutor()
+        // a student joining adds only their own id, and only after linking to a student of this batch
+        || (signedIn() && onlyChanged(['memberUids', 'lastJoin']) && addsMe('memberUids')
+            && getAfter(/databases/$(database)/documents/students/$(request.resource.data.lastJoin)).data.b == bid
+            && request.auth.uid in getAfter(/databases/$(database)/documents/students/$(request.resource.data.lastJoin)).data.studentUids);
+
+      match /sessions/{id} { allow read: if isTutor() || isMember(bid); allow write: if isTutor(); }
+      match /tests/{id}    { allow read: if isTutor() || isMember(bid); allow write: if isTutor(); }
+      match /notes/{id}    { allow read: if isTutor() || isMember(bid); allow write: if isTutor(); }
+      match /feed/{id}     { allow read: if isTutor() || isMember(bid); allow write: if isTutor(); }
+      match /board/{sid} {
+        allow read: if isTutor() || isMember(bid);
+        allow write: if isTutor();
+        allow delete: if isParentOf(sid);   // opting out takes the name off at once
+        // opting in puts the name on at once, with only the tutor-computed name and average
+        allow create, update: if isParentOf(sid) && stu(sid).optIn == true
+          && request.resource.data.keys().hasOnly(['name', 'avg'])
+          && request.resource.data.name == stu(sid).boardName
+          && request.resource.data.avg == stu(sid).stats.avg;
+      }
+      // answer keys: links readable by the batch only after the unlock time
+      match /keys/{id} {
+        allow read: if isTutor() || (isMember(bid) && request.time > resource.data.unlockAt);
+        allow write: if isTutor();
+      }
+      // all marks of a test: tutor only
+      match /marks/{id} { allow read, write: if isTutor(); }
+      match /homework/{id} {
+        allow read: if isTutor() || isMember(bid);
+        allow create, delete: if isTutor();
+        allow update: if isTutor()
+          || (onlyChanged(['done', 'by']) && isStudentOf(request.resource.data.by) && stu(request.resource.data.by).b == bid
+              && request.resource.data.done.diff(resource.data.done).affectedKeys().hasOnly([request.resource.data.by]));
+      }
+    }
+
+    // One-time codes a parent creates so their child can link a student login.
+    match /joinCodes/{code} {
+      allow get: if signedIn();
+      allow create: if isParentOf(request.resource.data.sid)
+        && request.resource.data.by == email()
+        && request.resource.data.b == stu(request.resource.data.sid).b
+        && request.resource.data.exp < request.time + duration.value(20, 'm');
+      allow delete: if signedIn();
+    }
+
+    // Each person's own push-notification tokens.
+    match /tokens/{uid} {
+      allow read, write: if signedIn() && request.auth.uid == uid;
+    }
+
+    // Tutor-only areas.
+    match /tutorFeed/{id} { allow read, write: if isTutor(); }
+    match /outbox/{id}    { allow read, write: if isTutor(); }
+  }
+}

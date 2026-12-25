@@ -1,0 +1,37 @@
+name: Reminders
+on:
+  schedule:
+    - cron: '*/5 * * * *'      # every 5 minutes (GitHub may run it a few minutes late)
+    - cron: '17 3 1 * *'       # monthly keep-alive commit
+  workflow_dispatch: {}
+permissions:
+  contents: write
+concurrency: { group: reminders, cancel-in-progress: false }
+jobs:
+  run:
+    if: github.event.schedule != '17 3 1 * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20, cache: npm, cache-dependency-path: scheduler/package-lock.json }
+      - run: npm ci --omit=dev --no-audit --no-fund
+        working-directory: scheduler
+      - run: node run.js
+        working-directory: scheduler
+        env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+          APP_URL: ${{ vars.APP_URL }}
+          TUTOR_EMAILS: ${{ secrets.TUTOR_EMAIL }}
+  keepalive:
+    if: github.event.schedule == '17 3 1 * *'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          date -u > .github/keepalive
+          git config user.name "volta-bot"
+          git config user.email "volta-bot@users.noreply.github.com"
+          git add .github/keepalive
+          git commit -m "Monthly keep-alive" && git push
