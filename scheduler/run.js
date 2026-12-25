@@ -25,11 +25,15 @@ const fD = s => pd(s).toLocaleDateString('en-IN', { weekday: 'short', day: 'nume
 
 async function main() {
   const now = new Date(), today = new Date(now); today.setHours(0, 0, 0, 0);
-  const settings = { classMins: 60, testHour: 19, ...((await db.doc('settings/app').get()).data() || {}) };
+  const settings = { classMins: 60, testHour: 19, tutorMins: 30, digestHour: 7, ...((await db.doc('settings/app').get()).data() || {}) };
   const batches = (await db.collection('batches').get()).docs.map(d => ({ id: d.id, ...d.data() }));
   const students = new Map((await db.collection('students').get()).docs.map(d => [d.id, d.data()]));
   const tokenDocs = (await db.collection('tokens').get()).docs.map(d => ({ uid: d.id, ...d.data() }));
-  const counts = { sessionsCreated: 0, classReminders: 0, testReminders: 0, outbox: 0, pushes: 0, failedTokens: 0 };
+  const counts = { sessionsCreated: 0, classReminders: 0, tutorReminders: 0, digest: 0, testReminders: 0, outbox: 0, pushes: 0, failedTokens: 0 };
+  // device counts only (no personal data): shows whether anyone has turned notifications on
+  counts.tutorDevices = tokenDocs.filter(d => TUTORS.includes((d.email || '').toLowerCase())).reduce((a, d) => a + (d.tokens || []).length, 0);
+  counts.familyDevices = tokenDocs.filter(d => !TUTORS.includes((d.email || '').toLowerCase())).reduce((a, d) => a + (d.tokens || []).length, 0);
+  const todays = [];
 
   function tokensFor(targets) {
     const emails = new Set(), uids = new Set();
@@ -83,17 +87,23 @@ async function main() {
       wb.set(ref.doc(id), s); list.push({ ref: ref.doc(id), s }); k++;
     }
     if (k) { await wb.commit(); counts.sessionsCreated += k; }
-    // 2. class reminders
+    // 2. class reminders: families get theirs classMins before, the tutor tutorMins before
     for (const { ref: dref, s } of list) {
-      if (s.status === 'cancelled' || s.reminded || s.date !== ymd(today)) continue;
+      if (s.status === 'cancelled' || s.date !== ymd(today)) continue;
+      const place = (s.loc && s.loc.name) || (b.loc && b.loc.name) || '';
+      todays.push({ b: b.name, start: s.start, place });
       const mins = (at(s.date, s.start) - now) / 6e4;
-      if (mins > 0 && mins <= settings.classMins) {
-        const place = (s.loc && s.loc.name) || (b.loc && b.loc.name) || '';
-        const body = `${b.name} at ${fT(s.start)} today (in ${Math.round(mins)} min).${place ? ' Location: ' + place + '.' : ''}`;
-        await send(['b:' + b.id, 'tutor'], 'Class reminder', body);
-        await feed(b.id, 'Class reminder', body, 'class');
+      const body = () => `${b.name} at ${fT(s.start)} today (in ${Math.round(mins)} min).${place ? ' Location: ' + place + '.' : ''}`;
+      if (!s.reminded && mins > 0 && mins <= settings.classMins) {
+        await send(['b:' + b.id], 'Class reminder', body());
+        await feed(b.id, 'Class reminder', body(), 'class');
         await dref.update({ reminded: true });
         counts.classReminders++;
+      }
+      if (!s.remindedT && mins > 0 && mins <= settings.tutorMins) {
+        await send(['tutor'], 'Class soon', body());
+        await dref.update({ remindedT: true });
+        counts.tutorReminders++;
       }
     }
     // 2b. pay-as-you-go batches: a booked class that has ended counts as taken
@@ -124,6 +134,29 @@ async function main() {
         await d.ref.update({ reminded: true });
         counts.testReminders++;
       }
+    }
+  }
+  // 3b. the tutor's morning summary, once a day
+  if (settings.digestHour >= 0 && now.getHours() >= settings.digestHour && now.getHours() < 12) {
+    const dref = db.doc('counters/digest'), last = ((await dref.get()).data() || {}).date;
+    if (last !== ymd(today)) {
+      const tom = ymd(addD(today, 1)), dueTests = [], todayTests = [], hwDue = [];
+      for (const b of batches) {
+        const ts = await db.collection('batches').doc(b.id).collection('tests').where('date', 'in', [ymd(today), tom]).get();
+        for (const d of ts.docs) { const t = d.data(); (t.date === ymd(today) ? todayTests : dueTests).push(`${t.title} (${b.name}${t.date === ymd(today) ? ', ' + fT(t.start) : ''})`); }
+        const hw = await db.collection('batches').doc(b.id).collection('homework').where('due', '==', ymd(today)).get();
+        hw.docs.forEach(d => hwDue.push(`${d.data().title} (${b.name})`));
+      }
+      todays.sort((a, c) => a.start.localeCompare(c.start));
+      const parts = [todays.length ? `${todays.length} class${todays.length === 1 ? '' : 'es'}: ` + todays.map(x => `${fT(x.start)} ${x.b}${x.place ? ' at ' + x.place : ''}`).join('; ') + '.' : 'No classes today.'];
+      if (todayTests.length) parts.push('Tests today: ' + todayTests.join(', ') + '.');
+      if (dueTests.length) parts.push('Tests tomorrow: ' + dueTests.join(', ') + '.');
+      if (hwDue.length) parts.push('Homework due: ' + hwDue.join(', ') + '.');
+      const body = parts.join(' ');
+      await send(['tutor'], 'Good morning! Today at Volta', body);
+      await db.collection('tutorFeed').add({ title: 'Today at Volta', body, kind: 'info', time: Date.now() });
+      await dref.set({ date: ymd(today) });
+      counts.digest = 1;
     }
   }
   // 4. queued notifications from the app

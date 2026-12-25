@@ -90,7 +90,7 @@ let LG = 0;
 const logo = w => { const k = 'lg' + (LG++); return `<svg width="${w}" height="${w}" viewBox="0 0 120 120" aria-label="Volta Classes logo" style="flex-shrink:0"><defs><linearGradient id="${k}a" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7C6CFF"/><stop offset="1" stop-color="#3B2FB5"/></linearGradient><radialGradient id="${k}b" cx="0.25" cy="0.15" r="0.8"><stop offset="0" stop-color="#fff" stop-opacity=".35"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient></defs><rect width="120" height="120" rx="34" fill="url(#${k}a)"/><rect width="120" height="120" rx="34" fill="url(#${k}b)"/><path d="M19 27 H40 L64 88 L60 104 Z" fill="#fff" fill-opacity=".72"/><path d="M77 18 H100 L83 51 H96 L60 104 L71 63 H58 Z" fill="#fff"/></svg>`; };
 
 /* ================= state ================= */
-const DEFAULT_SETTINGS = () => ({ classMins: 60, testHour: 19, absentAlerts: true, receiptName: 'Volta Classes', receiptPhone: '', feeStart: ymd(quarter(t0()).s), feesOn: false });
+const DEFAULT_SETTINGS = () => ({ classMins: 60, testHour: 19, absentAlerts: true, receiptName: 'Volta Classes', receiptPhone: '', feeStart: ymd(quarter(t0()).s), feesOn: false, tutorMins: 30, digestHour: 7 });
 // class locations: a batch has a usual place; a single class can override it
 const safeUrl = u => /^https:\/\//i.test(u || '') ? u : '';
 const locOf = s => (s && s.loc && s.loc.name) ? s.loc : ((s && B(s.b) && B(s.b).loc && B(s.b).loc.name) ? B(s.b).loc : null);
@@ -1064,8 +1064,10 @@ function sheetMenu() {
   const st = U.role === 'parent' ? kid() : U.role === 'student' ? meStu() : null;
   const name = FIRE ? U.name : U.role === 'tutor' ? 'Darshan' : U.role === 'parent' ? (st ? st.parentName : U.name) : (st ? st.name : U.name);
   let extra = '';
-  if (U.role === 'tutor') extra = `<div class="grid2"><label class="field"><span>Class reminder</span><select id="sm1">${[15, 30, 60, 120].map(m => `<option value="${m}" ${m === D.settings.classMins ? 'selected' : ''}>${m >= 60 ? m / 60 + ' hr' : m + ' min'} before</option>`).join('')}</select></label>
+  if (U.role === 'tutor') extra = `<div class="grid2"><label class="field"><span>Families' class reminder</span><select id="sm1">${[15, 30, 60, 120].map(m => `<option value="${m}" ${m === D.settings.classMins ? 'selected' : ''}>${m >= 60 ? m / 60 + ' hr' : m + ' min'} before</option>`).join('')}</select></label>
    <label class="field"><span>Test reminder</span><select id="sm2">${[18, 19, 20, 21].map(h => `<option value="${h}" ${h === D.settings.testHour ? 'selected' : ''}>${h - 12} pm, day before</option>`).join('')}</select></label></div>
+   <div class="grid2"><label class="field"><span>My class reminder</span><select id="sm8">${[15, 30, 60, 120].map(m => `<option value="${m}" ${m === (D.settings.tutorMins ?? 30) ? 'selected' : ''}>${m >= 60 ? m / 60 + ' hr' : m + ' min'} before</option>`).join('')}</select></label>
+   <label class="field"><span>My morning summary</span><select id="sm9">${[[-1, 'Off'], [6, '6 am'], [7, '7 am'], [8, '8 am'], [9, '9 am']].map(([h, l]) => `<option value="${h}" ${h === (D.settings.digestHour ?? 7) ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
    <label class="chk" style="border:0;margin-top:6px"><input type="checkbox" id="sm3" ${D.settings.absentAlerts ? 'checked' : ''}><span><b>Absent alerts.</b> Tell parents when you mark their child absent.</span></label>
    <div class="grid2"><label class="field"><span>Name on receipts</span><input id="sm4" value="${esc(D.settings.receiptName)}"></label><label class="field"><span>Phone on receipts</span><input id="sm5" value="${esc(D.settings.receiptPhone)}" inputmode="tel"></label></div>
    <label class="chk" style="border:0;margin-top:6px"><input type="checkbox" id="sm7" ${FEES() ? 'checked' : ''}><span><b>Track fees.</b> Off: fees are hidden for you and parents, and no fee reminders go out.</span></label>
@@ -1540,7 +1542,7 @@ const A = {
     } catch (e) { fail(e); }
   },
   savesettings: async () => {
-    const s = { classMins: +$('#sm1').value, testHour: +$('#sm2').value, absentAlerts: $('#sm3').checked, receiptName: $('#sm4').value.trim() || 'Volta Classes', receiptPhone: $('#sm5').value.trim(), feesOn: $('#sm7').checked, feeStart: $('#sm6').value || D.settings.feeStart };
+    const s = { classMins: +$('#sm1').value, testHour: +$('#sm2').value, tutorMins: +$('#sm8').value, digestHour: +$('#sm9').value, absentAlerts: $('#sm3').checked, receiptName: $('#sm4').value.trim() || 'Volta Classes', receiptPhone: $('#sm5').value.trim(), feesOn: $('#sm7').checked, feeStart: $('#sm6').value || D.settings.feeStart };
     try { await OPS.settings(s); closeSheet(); done(); toast('Settings saved'); } catch (e) { fail(e); }
   },
   optin: async el => { try { await OPS.optIn(U.child, el.checked); done(); toast(el.checked ? 'Name will show on the leaderboard' : 'Name kept off the leaderboard'); } catch (e) { fail(e); } },
