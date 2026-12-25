@@ -573,7 +573,7 @@ function consentScreen() {
   return `<div class="hero short">${topbar()}<div class="hi">Welcome${U.name ? ', ' + esc(first(U.name)) : ''}</div><div class="who"><b>Before we start</b></div></div>
   <div class="card"><b style="font-size:16px">${f}'s account needs your consent</b>
   <p class="small" style="margin:6px 0 4px">${f} is under 18, so Volta Classes asks a parent before storing any of their data.</p>
-  <label class="chk"><input type="checkbox" id="c1"><span><b>I agree</b> to Volta Classes storing ${f}'s name, batch, attendance, marks and fees to run the classes. Required.</span></label>
+  <label class="chk"><input type="checkbox" id="c1"><span><b>I agree</b> to Volta Classes storing ${f}'s name, batch, attendance${FEES() ? ', marks and fees' : ' and marks'} to run the classes. Required.</span></label>
   <label class="chk"><input type="checkbox" id="c2" ${st.optIn ? 'checked' : ''}><span><b>Show ${f}'s name on the batch leaderboard.</b> Optional. If you leave this off, ${f} is left off the board.</span></label>
   <p class="small" style="margin-top:8px">Only you, ${f} (once you link their login) and the tutor can see this data. You can change the leaderboard choice or ask for deletion any time from settings.</p>
   <div class="btns"><button class="btn full" data-act="consent">Continue</button></div><p class="small" id="cerr" style="color:var(--coral);margin-top:8px"></p></div>`;
@@ -1045,7 +1045,7 @@ function sheetReceipt(id) {
 function sheetJoinCode(code, exp) {
   openSheet(`<h3>Your child's join code</h3><p class="small">On ${esc(first(kid().name))}'s phone: open Volta Classes, sign in with their own Google account, and enter this code.</p>
   <div class="code num">${code.slice(0, 4)}-${code.slice(4)}</div><p class="small" style="text-align:center">Works once, until ${new Date(exp).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}.</p>
-  <p class="small" style="margin-top:10px">${esc(first(kid().name))} will see schedule, marks, notes and homework. Fees stay visible only to you.</p>`);
+  <p class="small" style="margin-top:10px">${esc(first(kid().name))} will see schedule, marks, notes and homework.${FEES() ? ' Fees stay visible only to you.' : ''}</p>`);
 }
 function sheetInstall() {
   const ios = isIOS();
