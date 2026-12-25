@@ -1431,6 +1431,7 @@ const A = {
     try {
       await OPS.marks(t, sc, pub);
       if (pub) await notify(['b:' + t.b, 'tutor'], firstPub ? 'Marks published' : 'Marks updated', `${t.title}: marks are in.`, 'marks');
+      if (pub && firstPub) for (const sid of Object.keys(sc)) if (fbOf(t.id, sid)) await notify(['p:' + sid, 's:' + sid], 'Test feedback', `${t.title}: feedback for ${STU(sid).name} is in the app.`, 'marks');
       if (ui.mkDraft) delete ui.mkDraft[t.id]; closeSheet(); done(); if (!pub) toast('Draft saved');
     } catch (e) { fail(e); }
   },
