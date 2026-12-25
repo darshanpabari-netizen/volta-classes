@@ -55,6 +55,7 @@ const lset = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } cat
 const randCode = () => { const A = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; const a = new Uint32Array(8); crypto.getRandomValues(a); return [...a].map(x => A[x % A.length]).join(''); };
 
 const IC = {
+  pin: '<path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
   home: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
   cal: '<rect x="3" y="4" width="18" height="18" rx="3"/><path d="M16 2v4M8 2v4M3 10h18"/>',
   chart: '<path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 5-6"/>',
@@ -90,6 +91,11 @@ const logo = w => { const k = 'lg' + (LG++); return `<svg width="${w}" height="$
 
 /* ================= state ================= */
 const DEFAULT_SETTINGS = () => ({ classMins: 60, testHour: 19, absentAlerts: true, receiptName: 'Volta Classes', receiptPhone: '', feeStart: ymd(quarter(t0()).s), feesOn: false });
+// class locations: a batch has a usual place; a single class can override it
+const safeUrl = u => /^https:\/\//i.test(u || '') ? u : '';
+const locOf = s => (s && s.loc && s.loc.name) ? s.loc : ((s && B(s.b) && B(s.b).loc && B(s.b).loc.name) ? B(s.b).loc : null);
+const locHtml = (l, big) => !l ? '' : safeUrl(l.url) ? `<a href="${esc(safeUrl(l.url))}" target="_blank" rel="noopener" data-stop="1" style="color:inherit;text-decoration:underline;text-underline-offset:3px">${ic('pin', 'width:14px;height:14px;vertical-align:-2px')} ${esc(l.name)}</a>` : `<span>${ic('pin', 'width:14px;height:14px;vertical-align:-2px')} ${esc(l.name)}</span>`;
+const knownPlaces = () => { const m = new Map(); for (const b of D.batches) if (b.loc && b.loc.name) m.set(b.loc.name, b.loc); for (const x of D.sessions) if (x.loc && x.loc.name) m.set(x.loc.name, x.loc); return [...m.values()]; };
 const FEES = () => !!(D && D.settings && D.settings.feesOn);
 function emptyD() {
   return { v: 2, n: 1000, rc: 0, batches: [], students: [], sessions: [], att: {}, attx: {}, tests: [], scores: {}, smeta: {}, bills: [], pays: [], notes: [], hw: [], board: {}, notifs: [], settings: DEFAULT_SETTINGS(), sent: {}, _: {} };
@@ -321,7 +327,7 @@ function demoScheduler() {
     if (s.status === 'cancelled') continue;
     const dt = (sessStart(s).getTime() - now) / 6e4, k = 'c:' + s.id;
     if (dt > 0 && dt <= D.settings.classMins && !D.sent[k]) { D.sent[k] = 1; changed = true;
-      notify(['b:' + s.b, 'tutor'], 'Class reminder', `${bname(s.b)} at ${fT(s.start)} today (in ${Math.round(dt)} min).`, 'class'); }
+      notify(['b:' + s.b, 'tutor'], 'Class reminder', `${bname(s.b)} at ${fT(s.start)} today (in ${Math.round(dt)} min).${locOf(s) ? ' Location: ' + locOf(s).name + '.' : ''}`, 'class'); }
   }
   for (const t of D.tests) {
     if (t.published) continue;
@@ -588,7 +594,7 @@ function nextCard(st) {
   const when = s.date === ymd(T) ? 'Today' : s.date === ymd(addD(T, 1)) ? 'Tomorrow' : fD(s.date);
   const ring = live ? `<span>Live<br>now</span>` : mins < 1440 ? `<span class="num">${mins >= 60 ? Math.floor(mins / 60) + 'h<br>' + pad(mins % 60) + 'm' : mins + '<br>min'}</span>` : `<span class="num">${Math.round(mins / 1440)}<br>days</span>`;
   return `<div class="glassc"><div class="ring">${ringSvg(live ? 1 : Math.max(.05, 1 - Math.min(mins, 1440) / 1440))}${ring}</div>
-  <div><div class="l">${live ? 'Class in progress' : 'Next class'}</div><div class="v">${when}, ${fT(s.start)}</div><div class="s">${esc(bname(st.b))} · ${fMins(s.mins)}${s.moved ? ' · moved' : ''}${s.extra ? ' · extra' : ''}</div></div></div>`;
+  <div><div class="l">${live ? 'Class in progress' : 'Next class'}</div><div class="v">${when}, ${fT(s.start)}</div><div class="s">${esc(bname(st.b))} · ${fMins(s.mins)}${s.moved ? ' · moved' : ''}${s.extra ? ' · extra' : ''}</div>${locOf(s) ? `<div class="s" style="margin-top:4px">${locHtml(locOf(s))}${s.loc && s.loc.name ? ' · changed' : ''}</div>` : ''}</div></div>`;
 }
 function statRow(st, third) {
   const q = quarter(t0()), a = attStats(st.id, q.s), ts = pubTests(st.b).filter(t => mark(t, st.id) != null), lt = ts[ts.length - 1], pv = ts[ts.length - 2];
@@ -632,7 +638,7 @@ function schedList(st) {
     if (wk !== lastW) { html += (lastW ? '</div>' : '') + `<div class="dayh">${wk}</div><div class="card flush">`; lastW = wk; }
     const a = D.att[s.id] ? D.att[s.id][st.id] : undefined;
     const tag = s.status === 'cancelled' ? '<span class="pill p-co">Cancelled</span>' : a === true ? '<span class="pill p-up">Present</span>' : a === false ? '<span class="pill p-co">Absent</span>' : s.extra ? '<span class="pill p-v">Extra class</span>' : s.moved ? '<span class="pill p-am">Moved</span>' : past ? '' : '<span class="pill p-mu">Upcoming</span>';
-    html += `<div class="sess"><span class="bar" style="background:${bcolor(s.b)}"></span><div class="t">${fT(s.start)}<small>${s.mins} min</small></div><div class="grow"><div style="font-weight:700;font-size:14px">${fD(s.date)}</div><div class="small">${esc(bname(s.b))}</div></div><div style="margin-left:auto;align-self:center">${tag}</div></div>`;
+    html += `<div class="sess"><span class="bar" style="background:${bcolor(s.b)}"></span><div class="t">${fT(s.start)}<small>${s.mins} min</small></div><div class="grow"><div style="font-weight:700;font-size:14px">${fD(s.date)}</div><div class="small">${esc(bname(s.b))}${locOf(s) ? ' · ' + locHtml(locOf(s)) : ''}</div></div><div style="margin-left:auto;align-self:center">${tag}</div></div>`;
   }
   return html + (lastW ? '</div>' : '<div class="card"><p class="empty">No classes in this window.</p></div>');
 }
@@ -808,7 +814,7 @@ function sessRow(s) {
   const pres = Object.values(D.att[s.id] || {}).filter(Boolean).length;
   const auto = B(s.b) && B(s.b).fee.auto, ended = sessEnd(s) <= now;
   const tag = canc ? '<span class="pill p-co">Cancelled</span>' : auto && (done || ended) ? '<span class="pill p-up">Counted</span>' : auto && started ? '<span class="pill p-am">In progress</span>' : done ? `<span class="pill p-up">${pres}/${n} present</span>` : started ? '<span class="pill p-am">Take attendance</span>' : s.extra ? '<span class="pill p-v">Extra</span>' : s.moved ? '<span class="pill p-am">Moved</span>' : `<span class="pill p-mu">${fT(s.start)}</span>`;
-  return `<button class="sess" data-act="sess" data-id="${s.id}"><span class="bar" style="background:${bcolor(s.b)}"></span><div class="t">${fT(s.start)}<small>${s.mins} min</small></div><div class="grow"><div style="font-weight:700;font-size:14px">${esc(bname(s.b))}</div><div class="small">${n} student${n === 1 ? '' : 's'}</div></div><div style="margin-left:auto;align-self:center">${tag}</div></button>`;
+  return `<button class="sess" data-act="sess" data-id="${s.id}"><span class="bar" style="background:${bcolor(s.b)}"></span><div class="t">${fT(s.start)}<small>${s.mins} min</small></div><div class="grow"><div style="font-weight:700;font-size:14px">${esc(bname(s.b))}</div><div class="small">${n} student${n === 1 ? '' : 's'}${locOf(s) ? ' · ' + esc(locOf(s).name) : ''}${s.loc && s.loc.name ? ' (changed)' : ''}</div></div><div style="margin-left:auto;align-self:center">${tag}</div></button>`;
 }
 function batchDetail(id) {
   const b = B(id), ss = stuOf(id), q = quarter(t0()), notes = D.notes.filter(n => n.b === id).sort((a, c) => pd(c.date) - pd(a.date));
@@ -839,8 +845,21 @@ function sheetSession(id) {
     <div class="tog" data-sid="${st.id}"><button data-act="mark" data-v="1" class="${v === true ? 'selP' : ''}">Present</button><button data-act="mark" data-v="0" class="${v === false ? 'selA' : ''}">Absent</button></div></div>`; }).join('')}
     <div class="btns"><button class="btn sec2" data-act="allpresent">All present</button><button class="btn" style="flex:1" data-act="saveatt" data-id="${s.id}">Save attendance</button></div>` : '<p class="small">No students in this batch yet.</p>';
   else body = `<p class="small">${ss.length} students. Reminder goes out ${D.settings.classMins >= 60 ? '1 hour' : D.settings.classMins + ' min'} before.</p>
-    <div class="btns"><button class="btn sec2" style="flex:1" data-act="resched" data-id="${s.id}">${ic('clock')}Reschedule</button><button class="btn warn" style="flex:1" data-act="cancel" data-id="${s.id}">${ic('x')}Cancel class</button></div>`;
-  openSheet(`<h3>${esc(bname(s.b))}</h3><p class="small">${fD(s.date, { weekday: 'long', day: 'numeric', month: 'long' })} · ${fT(s.start)} to ${fT(endHM(s))}${s.extra ? ' · extra class' : ''}${s.moved ? ' · moved' : ''}</p><div style="margin-top:10px">${body}</div>`);
+    <div class="btns"><button class="btn sec2" style="flex:1" data-act="resched" data-id="${s.id}">${ic('clock')}Reschedule</button><button class="btn warn" style="flex:1" data-act="cancel" data-id="${s.id}">${ic('x')}Cancel class</button></div>
+    <div class="btns"><button class="btn sec2 full" data-act="locsheet" data-id="${s.id}">${ic('pin')}Change location</button></div>`;
+  openSheet(`<h3>${esc(bname(s.b))}</h3><p class="small">${fD(s.date, { weekday: 'long', day: 'numeric', month: 'long' })} · ${fT(s.start)} to ${fT(endHM(s))}${s.extra ? ' · extra class' : ''}${s.moved ? ' · moved' : ''}</p>${locOf(s) ? `<p class="small" style="margin-top:4px">${locHtml(locOf(s))}${s.loc && s.loc.name ? ' (this class only)' : ''}</p>` : ''}<div style="margin-top:10px">${body}</div>`);
+}
+function sheetLoc(id, err, v) {
+  const s = D.sessions.find(x => x.id === id); if (!s) return;
+  const usual = (B(s.b) || {}).loc, cur = s.loc && s.loc.name ? s.loc : null;
+  v = v || { name: cur ? cur.name : '', url: cur ? cur.url || '' : '' };
+  openSheet(`<h3>Change location</h3><p class="small">${esc(bname(s.b))} · ${fD(s.date, { weekday: 'short', day: 'numeric', month: 'short' })}, ${fT(s.start)}. Only this class changes${usual && usual.name ? `; the usual place stays ${esc(usual.name)}` : ''}.</p>
+  <datalist id="places">${knownPlaces().map(l => `<option value="${esc(l.name)}">`).join('')}</datalist>
+  <label class="field"><span>Place</span><input id="ln" list="places" value="${esc(v.name)}" placeholder="e.g. Riya's home, Alkapuri"></label>
+  <label class="field"><span>Google Maps link (optional)</span><input id="lu" inputmode="url" value="${esc(v.url)}" placeholder="https://maps.app.goo.gl/..."></label>
+  ${err ? `<div class="warnbox">${esc(err)}</div>` : ''}<p class="small" style="margin-top:10px">Students and parents in this batch are told straight away.</p>
+  <div class="btns"><button class="btn full" data-act="saveloc" data-id="${id}">Save and notify</button></div>
+  ${cur ? `<div class="btns"><button class="btn sec2 full" data-act="resetloc" data-id="${id}">Back to the usual place${usual && usual.name ? ' (' + esc(usual.name) + ')' : ''}</button></div>` : ''}`);
 }
 function clashes(date, start, mins, ignore) {
   const a = at(date, start).getTime(), e = a + mins * 6e4;
@@ -978,7 +997,7 @@ function sheetNote(bid, err) {
 }
 function sheetBatch(v, err, id) {
   const b = id ? B(id) : null;
-  v = v || (b ? { name: b.name, color: b.color, fee: b.fee.type, rate: b.fee.rate || 250, annual: b.fee.annual || 18000, cur: b.fee.cur || 'INR', auto: !!b.fee.auto, slots: (b.slots || []).map(x => ({ ...x })), from: ymd(t0()) }
+  v = v || (b ? { name: b.name, color: b.color, fee: b.fee.type, rate: b.fee.rate || 250, annual: b.fee.annual || 18000, cur: b.fee.cur || 'INR', auto: !!b.fee.auto, loc: (b.loc || {}).name || '', locu: (b.loc || {}).url || '', slots: (b.slots || []).map(x => ({ ...x })), from: ymd(t0()) }
     : { name: '', color: COLORS[D.batches.length % COLORS.length], fee: 'session', rate: 250, annual: 18000, cur: 'INR', auto: false, slots: [{ dow: 1, start: '17:00', mins: 60 }] });
   const sym = SYM[v.cur] || '₹';
   const slot = (sl, i) => `<div class="grid2 slotrow" style="grid-template-columns:.95fr 1.3fr .8fr 44px;gap:6px;margin-top:8px">
@@ -987,6 +1006,8 @@ function sheetBatch(v, err, id) {
     <button type="button" class="btn sec2" style="padding:0;min-height:46px" data-act="delslot" data-i="${i}" data-id="${id || ''}" aria-label="Remove this class">${ic('x')}</button></div>`;
   openSheet(`<h3>${b ? 'Edit batch' : 'New batch'}</h3><p class="small">${b ? 'Change weekly days, times or lengths. Classes already moved or added by hand stay as they are.' : 'Add one line per weekly class. Leave none for a pay-as-you-go student: you add each class when it is confirmed.'}</p>${durList}
   <label class="field"><span>Batch name</span><input id="bn" value="${esc(v.name)}" placeholder="e.g. ICSE 9 Physics"></label>
+  <label class="field"><span>Usual location</span><input id="bloc" value="${esc(v.loc || '')}" placeholder="e.g. Volta Classes, Alkapuri"></label>
+  <label class="field"><span>Google Maps link (optional)</span><input id="blocu" inputmode="url" value="${esc(v.locu || '')}" placeholder="https://maps.app.goo.gl/..."></label>
   <div class="field"><span>Colour</span><div style="display:flex;gap:10px;flex-wrap:wrap">${COLORS.map(c => `<button type="button" data-act="bcolor" data-c="${c}" data-id="${id || ''}" aria-label="Colour ${c}" style="width:40px;height:40px;border-radius:12px;background:${c};${c === v.color ? 'outline:3px solid var(--ink);outline-offset:2px' : ''}"></button>`).join('')}</div></div>
   <div class="field"><span>Weekly classes: ${v.slots.length ? v.slots.length + ' a week · day, start time, minutes' : 'none (no fixed schedule)'}</span>${v.slots.map(slot).join('')}
   ${v.slots.length < 7 ? `<button type="button" class="btn sec2 full" style="margin-top:8px" data-act="addslot" data-id="${id || ''}">${ic('plus')}Add a weekly class</button>` : ''}</div>
@@ -1003,7 +1024,7 @@ function readBatchForm() {
   const fee = $('#bf').value, amt = +$('#bamt').value, n = document.querySelectorAll('#sheet .slotrow').length;
   return { name: $('#bn').value.trim(), color: $('#sheet').dataset.color, fee, rate: fee !== 'term' ? amt : 250, annual: fee === 'term' ? amt : 18000,
     cur: $('#bcur').value, auto: !!($('#bauto') && $('#bauto').checked),
-    from: $('#bfrom') ? $('#bfrom').value : null,
+    from: $('#bfrom') ? $('#bfrom').value : null, loc: $('#bloc').value.trim(), locu: $('#blocu').value.trim(),
     slots: [...Array(n)].map((_, i) => ({ dow: $('#sd' + i).value, start: $('#st' + i).value, mins: +$('#sm' + i + 'x').value })) };
 }
 function sheetNotifs() {
@@ -1069,6 +1090,10 @@ const OPS = {
   async resched(s, d, t, m) {
     if (FIRE) await F.updateDoc(SV_('batches', s.b, 'sessions', s.id), { date: d, start: t, mins: m, moved: true, reminded: false });
     else { Object.assign(s, { date: d, start: t, mins: m, moved: true }); delete D.sent['c:' + s.id]; saveDemo(); }
+  },
+  async setLoc(s, loc) {
+    if (FIRE) await F.updateDoc(SV_('batches', s.b, 'sessions', s.id), { loc: loc || null });
+    else { if (loc) s.loc = loc; else delete s.loc; saveDemo(); }
   },
   async cancel(s) {
     if (FIRE) { const wb = F.writeBatch(db); wb.update(SV_('batches', s.b, 'sessions', s.id), { status: 'cancelled' });
@@ -1285,6 +1310,19 @@ const A = {
     } catch (e) { fail(e); }
   },
   resched: el => sheetResched(el.dataset.id),
+  locsheet: el => sheetLoc(el.dataset.id),
+  saveloc: async el => {
+    const s = D.sessions.find(x => x.id === el.dataset.id), name = $('#ln').value.trim(), url = $('#lu').value.trim();
+    if (!name) return sheetLoc(s.id, 'Type the place.', { name, url });
+    if (url && !safeUrl(url)) return sheetLoc(s.id, 'The map link should start with https://', { name, url });
+    try { await OPS.setLoc(s, { name, url: url || '' });
+      await notify(['b:' + s.b, 'tutor'], 'Location changed', `${bname(s.b)} on ${fD(s.date)} at ${fT(s.start)} will be at ${name}.`, 'class');
+      closeSheet(); done(); } catch (e) { fail(e); } },
+  resetloc: async el => {
+    const s = D.sessions.find(x => x.id === el.dataset.id), usual = (B(s.b) || {}).loc;
+    try { await OPS.setLoc(s, null);
+      await notify(['b:' + s.b, 'tutor'], 'Location changed', `${bname(s.b)} on ${fD(s.date)} at ${fT(s.start)} is back at ${usual && usual.name ? usual.name : 'the usual place'}.`, 'class');
+      closeSheet(); done(); } catch (e) { fail(e); } },
   saveresched: async el => {
     const s = D.sessions.find(x => x.id === el.dataset.id), v = { d: $('#rd').value, t: $('#rt').value, m: +$('#rm').value };
     if (!v.d || !v.t) return;
@@ -1415,15 +1453,17 @@ const A = {
     if (slots.some(x => !okMins(x.mins))) return sheetBatch(v, 'Class length must be between 10 and 300 minutes.', id);
     if (new Set(slots.map(x => x.dow + x.start)).size < slots.length) return sheetBatch(v, 'Two classes have the same day and time.', id);
     if (!(v.fee !== 'term' ? v.rate > 0 : v.annual > 0)) return sheetBatch(v, 'Enter the fee.', id);
+    if (v.locu && !safeUrl(v.locu)) return sheetBatch(v, 'The map link should start with https://', id);
     const clash = [];
     for (const sl of slots) for (const o of D.batches) if (o.id !== id) for (const os of o.slots || []) if (os.dow === sl.dow) {
       const a = at('2000-01-01', sl.start).getTime(), ae = a + sl.mins * 6e4, b = at('2000-01-01', os.start).getTime(), be = b + os.mins * 6e4;
       if (a < be && b < ae) clash.push(`${DOWS[sl.dow]} ${fT(sl.start)} overlaps ${o.name}`); }
     if (clash.length && !$('#sheet').dataset.force) { sheetBatch(v, `Clash: ${clash.join('; ')}. Tap the button again to keep it anyway.`, id); $('#sheet').dataset.force = '1'; return; }
     slots.sort((a, c) => ((a.dow + 6) % 7) - ((c.dow + 6) % 7) || a.start.localeCompare(c.start));
-    const data = { name: v.name, color: v.color, slots, fee: v.fee === 'term' ? { type: 'term', annual: v.annual, cur: v.cur } : { type: v.fee, rate: v.rate, cur: v.cur, auto: v.auto } };
+    const data = { name: v.name, color: v.color, slots, loc: v.loc ? { name: v.loc, url: v.locu || '' } : null, fee: v.fee === 'term' ? { type: 'term', annual: v.annual, cur: v.cur } : { type: v.fee, rate: v.rate, cur: v.cur, auto: v.auto } };
     const desc = slots.length ? slots.map(x => `${DOWS[x.dow]} ${fT(x.start)} (${fMins(x.mins)})`).join(', ') : 'no fixed weekly classes';
     let changed = false, from = ymd(t0());
+    const locChanged = id && ((B(id).loc || {}).name || '') !== v.loc;
     if (id) {
       const old = B(id); from = v.from && v.from > ymd(t0()) ? v.from : ymd(t0());
       changed = JSON.stringify(old.slots || []) !== JSON.stringify(slots);
@@ -1433,6 +1473,7 @@ const A = {
       const nid = await OPS.saveBatch(id, data, from);
       if (!id) await notify(['tutor'], 'Batch created', `${v.name}: ${desc}. Add students next.`, 'info');
       else if (changed) await notify(['b:' + id, 'tutor'], 'Timetable changed', `${v.name} from ${fD(from)}: ${desc}.`, 'class');
+      if (id && locChanged && v.loc) await notify(['b:' + id, 'tutor'], 'Location changed', `${v.name} classes will now be at ${v.loc}.`, 'class');
       closeSheet(); ui.view = 'batches'; ui.batch = nid; done(); window.scrollTo(0, 0);
     } catch (e) { fail(e); }
   },

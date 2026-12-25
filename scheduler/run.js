@@ -88,7 +88,8 @@ async function main() {
       if (s.status === 'cancelled' || s.reminded || s.date !== ymd(today)) continue;
       const mins = (at(s.date, s.start) - now) / 6e4;
       if (mins > 0 && mins <= settings.classMins) {
-        const body = `${b.name} at ${fT(s.start)} today (in ${Math.round(mins)} min).`;
+        const place = (s.loc && s.loc.name) || (b.loc && b.loc.name) || '';
+        const body = `${b.name} at ${fT(s.start)} today (in ${Math.round(mins)} min).${place ? ' Location: ' + place + '.' : ''}`;
         await send(['b:' + b.id, 'tutor'], 'Class reminder', body);
         await feed(b.id, 'Class reminder', body, 'class');
         await dref.update({ reminded: true });
