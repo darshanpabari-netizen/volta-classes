@@ -58,6 +58,7 @@ async function main() {
       });
       counts.pushes += res.successCount;
       res.responses.forEach((r, k) => {
+        if (!r.success) { const c = (r.error && (r.error.code || r.error.message)) || 'unknown'; counts.errors = counts.errors || {}; counts.errors[c] = (counts.errors[c] || 0) + 1; }
         if (!r.success && /registration-token-not-registered|invalid-argument|invalid-registration-token/.test(r.error && r.error.code || '')) {
           counts.failedTokens++;
           db.doc('tokens/' + chunk[k].uid).update({ tokens: admin.firestore.FieldValue.arrayRemove(chunk[k].tk) }).catch(() => {});
@@ -159,6 +160,7 @@ async function main() {
       counts.digest = 1;
     }
   }
+  if (process.env.TEST_PUSH === 'true') { await send(['tutor'], 'Volta test', 'If you can see this, notifications work.'); counts.test = 1; }
   // 4. queued notifications from the app
   const out = await db.collection('outbox').where('sent', '==', false).limit(200).get();
   for (const d of out.docs) {

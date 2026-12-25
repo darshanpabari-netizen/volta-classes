@@ -3,7 +3,9 @@ on:
   schedule:
     - cron: '*/5 * * * *'      # every 5 minutes (GitHub may run it a few minutes late)
     - cron: '17 3 1 * *'       # monthly keep-alive commit
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      test_push: { description: 'Send a test notification to the tutor', type: boolean, default: false }
 permissions:
   contents: write
 concurrency: { group: reminders, cancel-in-progress: false }
@@ -24,6 +26,7 @@ jobs:
           FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
           APP_URL: ${{ vars.APP_URL }}
           TUTOR_EMAILS: ${{ secrets.TUTOR_EMAIL }}
+          TEST_PUSH: ${{ inputs.test_push }}
   keepalive:
     if: github.event.schedule == '17 3 1 * *'
     runs-on: ubuntu-latest
