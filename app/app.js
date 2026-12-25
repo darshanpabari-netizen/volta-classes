@@ -96,9 +96,12 @@ const safeUrl = u => /^https:\/\//i.test(u || '') ? u : '';
 const locOf = s => (s && s.loc && s.loc.name) ? s.loc : ((s && B(s.b) && B(s.b).loc && B(s.b).loc.name) ? B(s.b).loc : null);
 const locHtml = (l, big) => !l ? '' : safeUrl(l.url) ? `<a href="${esc(safeUrl(l.url))}" target="_blank" rel="noopener" data-stop="1" style="color:inherit;text-decoration:underline;text-underline-offset:3px">${ic('pin', 'width:14px;height:14px;vertical-align:-2px')} ${esc(l.name)}</a>` : `<span>${ic('pin', 'width:14px;height:14px;vertical-align:-2px')} ${esc(l.name)}</span>`;
 const knownPlaces = () => { const m = new Map(); for (const b of D.batches) if (b.loc && b.loc.name) m.set(b.loc.name, b.loc); for (const x of D.sessions) if (x.loc && x.loc.name) m.set(x.loc.name, x.loc); return [...m.values()]; };
+// per-student test feedback: { lost, focus, silly, good } (all optional)
+const FBF = [['good', 'What went well'], ['lost', 'Where marks were lost'], ['silly', 'Silly errors'], ['focus', 'Areas to focus on']];
+const fbOf = (tid, sid) => { const f = ((D.fb || {})[tid] || {})[sid]; return f && FBF.some(([k]) => f[k]) ? f : null; };
 const FEES = () => !!(D && D.settings && D.settings.feesOn);
 function emptyD() {
-  return { v: 2, n: 1000, rc: 0, batches: [], students: [], sessions: [], att: {}, attx: {}, tests: [], scores: {}, smeta: {}, bills: [], pays: [], notes: [], hw: [], board: {}, notifs: [], settings: DEFAULT_SETTINGS(), sent: {}, _: {} };
+  return { v: 2, n: 1000, rc: 0, batches: [], students: [], sessions: [], att: {}, attx: {}, tests: [], scores: {}, smeta: {}, fb: {}, bills: [], pays: [], notes: [], hw: [], board: {}, notifs: [], settings: DEFAULT_SETTINGS(), sent: {}, _: {} };
 }
 let D = emptyD();
 let U = null;            // signed-in person: {role, uid, email, name, child, kids, sid}
@@ -413,7 +416,7 @@ function batchListeners(bid, tutor) {
   listen('b:' + bid + ':hw', F.collection(db, 'batches', bid, 'homework'), snap => { slice('hw', bid, docsOf(snap).map(x => ({ ...x, b: bid }))); schedRender(); });
   listen('b:' + bid + ':board', F.collection(db, 'batches', bid, 'board'), snap => { D.board[bid] = docsOf(snap).map(x => ({ sid: x.id, name: x.name, avg: x.avg })); schedRender(); });
   if (tutor) {
-    listen('b:' + bid + ':marks', F.collection(db, 'batches', bid, 'marks'), snap => { for (const x of docsOf(snap)) D.scores[x.id] = x.scores || {}; schedRender(); });
+    listen('b:' + bid + ':marks', F.collection(db, 'batches', bid, 'marks'), snap => { D.fb = D.fb || {}; for (const x of docsOf(snap)) { D.scores[x.id] = x.scores || {}; D.fb[x.id] = x.fb || {}; } schedRender(); });
     listen('b:' + bid + ':keys', F.collection(db, 'batches', bid, 'keys'), snap => { (D._keys = D._keys || {}); for (const x of docsOf(snap)) D._keys[x.id] = x.url; schedRender(); });
   } else feedListener('bf:' + bid, F.collection(db, 'batches', bid, 'feed'));
 }
@@ -429,7 +432,7 @@ function studentListeners(sid, role) {
   }
   if (role !== 'tutor') {
     listen('s:' + sid + ':scores', F.collection(db, 'students', sid, 'scores'), snap => {
-      for (const x of docsOf(snap)) { (D.scores[x.id] = D.scores[x.id] || {})[sid] = x.marks; (D.smeta[x.id] = D.smeta[x.id] || {})[sid] = { rank: x.rank, of: x.of }; }
+      for (const x of docsOf(snap)) { (D.scores[x.id] = D.scores[x.id] || {})[sid] = x.marks; (D.smeta[x.id] = D.smeta[x.id] || {})[sid] = { rank: x.rank, of: x.of }; D.fb = D.fb || {}; (D.fb[x.id] = D.fb[x.id] || {})[sid] = x.fb || null; }
       schedRender(); });
     if (role === 'parent') feedListener('pf:' + sid, F.collection(db, 'students', sid, 'pfeed'));
     else feedListener('sf:' + sid, F.collection(db, 'students', sid, 'sfeed'));
@@ -658,7 +661,8 @@ function testsTable(st) {
   const ts = pubTests(st.b).filter(t => mark(t, st.id) != null).reverse();
   if (!ts.length) return '<div class="card"><p class="empty">No marks yet.</p></div>';
   return `<div class="card flush">${ts.map(t => { const r = rankIn(t, st.id);
-    return `<div class="row"><div class="grow"><div class="a">${esc(t.title)}</div><div class="b">${fD(t.date)} · batch average ${batchAvg(t)}%</div></div><div class="r"><div class="num" style="font-weight:800;font-size:16px">${mark(t, st.id)}<span class="small">/${t.max}</span></div>${r.rank ? `<div class="small">Rank ${r.rank} of ${r.of}</div>` : ''}</div></div>`; }).join('')}</div>`;
+    const fbk = fbOf(t.id, st.id);
+    return `<${fbk ? `button class="row" data-act="fbview" data-t="${t.id}" data-s="${st.id}"` : 'div class="row"'}><div class="grow"><div class="a">${esc(t.title)}${fbk ? ' <span class="pill p-v" style="margin-left:6px">Feedback</span>' : ''}</div><div class="b">${fD(t.date)} · batch average ${batchAvg(t)}%</div></div><div class="r"><div class="num" style="font-weight:800;font-size:16px">${mark(t, st.id)}<span class="small">/${t.max}</span></div>${r.rank ? `<div class="small">Rank ${r.rank} of ${r.of}</div>` : ''}</div>${fbk ? ic('chev') : ''}</${fbk ? 'button' : 'div'}>`; }).join('')}</div>`;
 }
 function upcomingTestRow(st) {
   const t = D.tests.filter(x => x.b === st.b && !x.published && at(x.date, x.start) > new Date()).sort((a, c) => pd(a.date) - pd(c.date))[0];
@@ -887,14 +891,26 @@ function sheetExtra(bid, warn, vals) {
 }
 function sheetMarks(id) {
   const t = D.tests.find(x => x.id === id); if (!t) return;
-  const ss = stuOf(t.b), sc = D.scores[t.id] || {}, done = sessEnd(t) < new Date();
+  const ss = stuOf(t.b), done = sessEnd(t) < new Date(), sc = { ...(D.scores[t.id] || {}), ...((ui.mkDraft || {})[t.id] || {}) };
   openSheet(`<h3>${esc(t.title)}</h3><p class="small">${esc(bname(t.b))} · ${fD(t.date)}, ${fT(t.start)} · out of ${t.max}${t.published ? ' · published' : ''}</p>
   ${!done && !t.published ? `<p class="small" style="margin-top:10px">This test hasn't happened yet. You can still enter marks early.</p>` : ''}
-  <div style="margin-top:10px">${ss.map(st => `<div class="mk"><span class="av" style="background:${bcolor(t.b)}22;color:${bcolor(t.b)}">${initials(st.name)}</span><span class="grow" style="font-weight:700">${esc(st.name)}</span><input type="number" inputmode="numeric" min="0" max="${t.max}" step="0.5" data-sid="${st.id}" class="mkin" value="${sc[st.id] != null ? sc[st.id] : ''}" aria-label="Marks for ${esc(st.name)}"></div>`).join('') || '<p class="empty">No students in this batch.</p>'}</div>
-  <p class="small">Leave a box empty for a student who missed the test.</p>
+  <div style="margin-top:10px">${ss.map(st => `<div class="mk"><span class="av" style="background:${bcolor(t.b)}22;color:${bcolor(t.b)}">${initials(st.name)}</span><span class="grow" style="font-weight:700">${esc(st.name)}</span><input type="number" inputmode="numeric" min="0" max="${t.max}" step="0.5" data-sid="${st.id}" class="mkin" value="${sc[st.id] != null ? sc[st.id] : ''}" aria-label="Marks for ${esc(st.name)}"><button type="button" class="btn ${fbOf(t.id, st.id) ? '' : 'sec2'}" style="padding:0 12px;min-height:44px;margin-left:6px" data-act="fbedit" data-t="${t.id}" data-s="${st.id}" aria-label="Feedback for ${esc(st.name)}">${ic('edit')}</button></div>`).join('') || '<p class="empty">No students in this batch.</p>'}</div>
+  <p class="small">Leave a box empty for a student who missed the test. Tap ${ic('edit', 'width:14px;height:14px;vertical-align:-2px')} to add feedback: what went well, where marks were lost, silly errors and areas to focus on.</p>
   <p class="small" id="mkerr" style="color:var(--coral);margin-top:8px"></p>
   <div class="btns"><button class="btn sec2" data-act="savemarks" data-id="${id}" data-pub="0">Save draft</button><button class="btn" style="flex:1" data-act="savemarks" data-id="${id}" data-pub="1">${t.published ? 'Update marks' : 'Publish marks'}</button></div>
   <div class="btns"><button class="btn ghost" data-act="edittest" data-id="${id}">${ic('edit')}Edit test details</button>${!t.published ? `<button class="btn ghost" data-act="deltest" data-id="${id}">Delete test</button>` : ''}</div>`);
+}
+function sheetFb(tid, sid) {
+  const t = D.tests.find(x => x.id === tid), st = STU(sid), f = ((D.fb || {})[tid] || {})[sid] || {};
+  openSheet(`<h3>Feedback · ${esc(st.name)}</h3><p class="small">${esc(t.title)} · ${fD(t.date)}${(D.scores[tid] || {})[sid] != null ? ` · ${D.scores[tid][sid]}/${t.max}` : ''}. ${t.published ? 'The student and parents see it straight away and get a notification.' : 'Shown to the student and parents when you publish marks.'} Leave any box empty.</p>
+  ${FBF.map(([k, l]) => `<label class="field"><span>${l}</span><textarea id="fb_${k}" rows="3" style="width:100%;resize:vertical" placeholder="${k === 'lost' ? 'e.g. Q4 identities, Q7 graph' : k === 'silly' ? 'e.g. sign error in Q2, copied 36 as 63' : k === 'focus' ? 'e.g. practise heights and distances' : 'e.g. neat steps in Q1 to Q3'}">${esc(f[k] || '')}</textarea></label>`).join('')}
+  <div class="btns"><button class="btn sec2" data-act="fbback" data-t="${tid}">Back</button><button class="btn" style="flex:1" data-act="fbsave" data-t="${tid}" data-s="${sid}">Save feedback</button></div>`);
+}
+function sheetFbView(tid, sid) {
+  const t = D.tests.find(x => x.id === tid), f = fbOf(tid, sid) || {};
+  openSheet(`<h3>${esc(t.title)}</h3><p class="small">${fD(t.date)} · ${mark(t, sid)}/${t.max} · feedback from your tutor</p>
+  ${FBF.filter(([k]) => f[k]).map(([k, l]) => `<div class="card" style="margin:12px 0 0;padding:14px 16px"><div style="font-weight:800;font-size:14px">${l}</div><div class="small" style="margin-top:6px;white-space:pre-wrap;font-size:14px;color:var(--ink)">${esc(f[k])}</div></div>`).join('')}
+  <div class="btns"><button class="btn sec2 full" data-act="close">Close</button></div>`);
 }
 function sheetEditTest(id, err, v) {
   const t = D.tests.find(x => x.id === id); if (!t) return;
@@ -1116,17 +1132,25 @@ const OPS = {
       if (t.published) { const i = D.tests.findIndex(x => x.id === t.id); D.tests[i] = nt; await OPS.marks(nt, D.scores[t.id] || {}, true); }
     } else { const mv = ch.date !== t.date || ch.start !== t.start; Object.assign(t, ch); if (mv) delete D.sent['t:' + t.id]; saveDemo(); }
   },
+  async saveFb(t, sid, f) {
+    D.fb = D.fb || {}; (D.fb[t.id] = D.fb[t.id] || {})[sid] = f;
+    if (!FIRE) { saveDemo(); return; }
+    const wb = F.writeBatch(db);
+    wb.set(SV_('batches', t.b, 'marks', t.id), { scores: D.scores[t.id] || {}, fb: D.fb[t.id] });
+    if (t.published && (D.scores[t.id] || {})[sid] != null) wb.set(SV_('students', sid, 'scores', t.id), { fb: fbOf(t.id, sid) }, { merge: true });
+    await wb.commit();
+  },
   async delTest(t) { if (FIRE) { const wb = F.writeBatch(db); wb.delete(SV_('batches', t.b, 'tests', t.id)); wb.delete(SV_('batches', t.b, 'marks', t.id)); await wb.commit(); } else { D.tests = D.tests.filter(x => x !== t); delete D.scores[t.id]; saveDemo(); } },
   async marks(t, sc, pub) {
     if (!FIRE) { D.scores[t.id] = sc; if (pub) t.published = true; saveDemo(); return; }
     const wb = F.writeBatch(db);
-    wb.set(SV_('batches', t.b, 'marks', t.id), { scores: sc });
+    wb.set(SV_('batches', t.b, 'marks', t.id), { scores: sc, fb: (D.fb || {})[t.id] || {} });
     if (pub) {
       D.scores[t.id] = sc;
       const vals = Object.values(sc), avg = vals.length ? Math.round(vals.reduce((a, c) => a + c, 0) / vals.length / t.max * 100) : 0;
       wb.update(SV_('batches', t.b, 'tests', t.id), { published: true, avg });
       const ranked = Object.entries(sc).sort((a, c) => c[1] - a[1]);
-      for (const [sid, m] of ranked) wb.set(SV_('students', sid, 'scores', t.id), { marks: m, max: t.max, rank: ranked.findIndex(e => e[0] === sid) + 1, of: ranked.length, avg, title: t.title, date: t.date });
+      for (const [sid, m] of ranked) wb.set(SV_('students', sid, 'scores', t.id), { marks: m, max: t.max, rank: ranked.findIndex(e => e[0] === sid) + 1, of: ranked.length, avg, title: t.title, date: t.date, fb: fbOf(t.id, sid) });
       const tp = { ...t, published: true }, others = D.tests.map(x => x.id === t.id ? tp : x);
       const avgOf = sid => { const ps = others.filter(x => x.b === t.b && x.published && (D.scores[x.id] || {})[sid] != null).map(x => Math.round(D.scores[x.id][sid] / x.max * 100)); return ps.length ? Math.round(ps.reduce((a, c) => a + c, 0) / ps.length) : 0; };
       const arr = stuOf(t.b).map(s => [s, avgOf(s.id)]).sort((a, c) => c[1] - a[1]);
@@ -1387,7 +1411,17 @@ const A = {
     } catch (e) { fail(e); }
   },
   deltest: async el => { const t = D.tests.find(x => x.id === el.dataset.id); try { await OPS.delTest(t); closeSheet(); done(); toast('Test deleted'); } catch (e) { fail(e); } },
-  marks: el => sheetMarks(el.dataset.id),
+  marks: el => { if (ui.mkDraft) delete ui.mkDraft[el.dataset.id]; sheetMarks(el.dataset.id); },
+  fbedit: el => { const tid = el.dataset.t; ui.mkDraft = ui.mkDraft || {}; const d = {};
+    document.querySelectorAll('#sheet .mkin').forEach(i => { if (i.value !== '') d[i.dataset.sid] = +i.value; }); ui.mkDraft[tid] = d; sheetFb(tid, el.dataset.s); },
+  fbback: el => sheetMarks(el.dataset.t),
+  fbview: el => sheetFbView(el.dataset.t, el.dataset.s),
+  fbsave: async el => {
+    const t = D.tests.find(x => x.id === el.dataset.t), sid = el.dataset.s, f = {};
+    for (const [k] of FBF) { const v = $('#fb_' + k).value.trim().slice(0, 1500); if (v) f[k] = v; }
+    try { await OPS.saveFb(t, sid, f);
+      if (t.published && Object.keys(f).length && (D.scores[t.id] || {})[sid] != null) await notify(['p:' + sid, 's:' + sid, 'tutor'], 'Test feedback', `${t.title}: feedback for ${STU(sid).name} is in the app.`, 'marks');
+      toast('Feedback saved'); sheetMarks(t.id); } catch (e) { fail(e); } },
   savemarks: async el => {
     const t = D.tests.find(x => x.id === el.dataset.id), pub = el.dataset.pub === '1', sc = {}; let bad = 0;
     document.querySelectorAll('#sheet .mkin').forEach(i => { if (i.value === '') return; const v = +i.value; if (!(v >= 0 && v <= t.max)) bad++; else sc[i.dataset.sid] = v; });
@@ -1397,7 +1431,7 @@ const A = {
     try {
       await OPS.marks(t, sc, pub);
       if (pub) await notify(['b:' + t.b, 'tutor'], firstPub ? 'Marks published' : 'Marks updated', `${t.title}: marks are in.`, 'marks');
-      closeSheet(); done(); if (!pub) toast('Draft saved');
+      if (ui.mkDraft) delete ui.mkDraft[t.id]; closeSheet(); done(); if (!pub) toast('Draft saved');
     } catch (e) { fail(e); }
   },
   feestu: el => sheetFeeStudent(el.dataset.id),
