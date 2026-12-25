@@ -828,6 +828,11 @@ function batchDetail(id) {
   <div class="card flush">${ss.length ? '' : '<p class="empty">No students yet. Add the first one below.</p>'}${ss.map(s => { const a = attStats(s.id, q.s);
     return `<button class="row" data-act="student" data-id="${s.id}"><span class="av" style="background:${b.color}22;color:${b.color}">${initials(s.name)}</span><div class="grow"><div class="a">${esc(s.name)}</div><div class="b">${esc(s.parentName || '')}${s.consent ? '' : ' · consent pending'}${s.optIn ? '' : ' · off leaderboard'}</div></div><div class="r"><div class="num" style="font-weight:800">${a.held ? a.pct + '%' : '-'}</div><div class="small">avg ${calcAvg(s.id)}%</div></div></button>`; }).join('')}</div>
   <div style="margin:14px 16px;display:flex;gap:10px"><button class="btn sec2" style="flex:1" data-act="addstu" data-b="${id}">${ic('plus')}Add student</button><button class="btn sec2" style="flex:1" data-act="hwnew" data-b="${id}">${ic('task')}Set homework</button></div>
+  <div style="margin:0 16px 14px"><button class="btn sec2 full" data-act="newtest" data-b="${id}">${ic('chart')}New test</button></div>
+  <div class="sec"><h2>Tests</h2></div><div class="card flush">${(() => { const T = new Date(), ts = D.tests.filter(t => t.b === id).sort((a, c) => pd(c.date) - pd(a.date)).slice(0, 8);
+    return ts.length ? ts.map(t => { const done = sessEnd(t) < T, ent = Object.keys(D.scores[t.id] || {}).length;
+      const tag = t.published ? `<span class="pill p-up">Avg ${batchAvg(t)}%</span>` : done ? `<span class="pill p-am">${ent ? 'Draft marks' : 'Enter marks'}</span>` : `<span class="pill p-v">${fD(t.date)}</span>`;
+      return `<button class="row" data-act="marks" data-id="${t.id}"><div class="grow"><div class="a">${esc(t.title)}</div><div class="b">${fD(t.date)}, ${fT(t.start)} · out of ${t.max}</div></div>${tag}${ic('chev')}</button>`; }).join('') : '<p class="empty">No tests yet.</p>'; })()}</div>
   <div class="sec"><h2>Homework</h2></div><div class="card flush">${D.hw.filter(h => h.b === id).sort((a, c) => pd(c.due) - pd(a.due)).map(h => { const dn = hwDone(h).filter(x => ss.some(s => s.id === x)).length;
     return `<button class="row" data-act="hwview" data-id="${h.id}"><div class="grow"><div class="a">${esc(h.title)}</div><div class="b">Due ${fD(h.due)}</div></div><span class="pill ${ss.length && dn === ss.length ? 'p-up' : 'p-v'}">${dn}/${ss.length} done</span>${ic('chev')}</button>`; }).join('') || '<p class="empty">No homework set.</p>'}</div>
   <div class="sec"><h2>Notes and papers</h2><button class="a" data-act="addnote" data-b="${id}">+ Add link</button></div>
@@ -924,12 +929,14 @@ function sheetEditTest(id, err, v) {
   ${err ? `<div class="warnbox">${esc(err)}</div>` : ''}
   <div class="btns"><button class="btn full" data-act="saveedittest" data-id="${id}">Save changes</button></div>`);
 }
-function sheetNewTest() {
+function sheetNewTest(bid) {
   if (!D.batches.length) return toast('Create a batch first');
-  openSheet(`<h3>New test</h3><label class="field"><span>Batch</span><select id="nb">${D.batches.map(b => `<option value="${b.id}">${esc(b.name)}</option>`).join('')}</select></label>
+  const nx = bid ? D.sessions.filter(x => x.b === bid && x.status !== 'cancelled' && pd(x.date) > t0()).sort((a, c) => sessStart(a) - sessStart(c))[0] : null;
+  const dd = nx ? nx.date : ymd(addD(t0(), 7)), dt = nx ? nx.start : '17:00', dm = nx ? nx.mins : 60;
+  openSheet(`<h3>New test</h3>${bid ? `<p class="small">${esc(bname(bid))}${nx ? ' · date and time set to the next class, change them if needed' : ''}</p>` : ''}<label class="field"${bid ? ' style="display:none"' : ''}><span>Batch</span><select id="nb">${D.batches.map(b => `<option value="${b.id}" ${b.id === bid ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select></label>
   <label class="field"><span>Chapter or title</span><input id="nt" placeholder="e.g. Circles"></label>
-  <div class="grid2"><label class="field"><span>Date</span><input type="date" id="nd" value="${ymd(addD(t0(), 7))}"></label><label class="field"><span>Start time</span><input type="time" id="ns" value="17:00"></label></div>
-  <div class="grid2"><label class="field"><span>Out of</span><input type="number" id="nm" value="30" min="5" max="200"></label><label class="field"><span>Length (minutes)</span>${durList}${durInput('nl', 60)}</label></div>
+  <div class="grid2"><label class="field"><span>Date</span><input type="date" id="nd" value="${dd}"></label><label class="field"><span>Start time</span><input type="time" id="ns" value="${dt}"></label></div>
+  <div class="grid2"><label class="field"><span>Out of</span><input type="number" id="nm" value="30" min="5" max="200"></label><label class="field"><span>Length (minutes)</span>${durList}${durInput('nl', dm)}</label></div>
   <p class="small" id="nterr" style="color:var(--coral);margin-top:8px"></p>
   <div class="btns"><button class="btn full" data-act="savetest">Schedule and notify</button></div>`);
 }
@@ -1386,7 +1393,7 @@ const A = {
     const flex = !(B(v.b).slots || []).length;
     try { await OPS.extra(v); await notify(['b:' + v.b, 'tutor'], flex ? 'Class booked' : 'Extra class', `${bname(v.b)}: ${flex ? 'class' : 'extra class'} on ${fD(v.d)} at ${fT(v.t)} (${fMins(v.m)}).`, 'class'); closeSheet(); if (ui.view === 'cal') ui.day = v.d; done(); } catch (e) { fail(e); }
   },
-  newtest: () => sheetNewTest(),
+  newtest: el => sheetNewTest(el.dataset.b || null),
   savetest: async () => {
     const title = $('#nt').value.trim(); if (!title) { $('#nterr').textContent = 'Give the test a title.'; return; }
     const t = { b: $('#nb').value, title, date: $('#nd').value, start: $('#ns').value, mins: +$('#nl').value || 60, max: +$('#nm').value || 30 };
