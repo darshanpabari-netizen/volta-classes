@@ -828,7 +828,8 @@ function batchDetail(id) {
     return `<button class="row" data-act="hwview" data-id="${h.id}"><div class="grow"><div class="a">${esc(h.title)}</div><div class="b">Due ${fD(h.due)}</div></div><span class="pill ${ss.length && dn === ss.length ? 'p-up' : 'p-v'}">${dn}/${ss.length} done</span>${ic('chev')}</button>`; }).join('') || '<p class="empty">No homework set.</p>'}</div>
   <div class="sec"><h2>Notes and papers</h2><button class="a" data-act="addnote" data-b="${id}">+ Add link</button></div>
   <div class="card flush">${notes.length ? notes.map(n => noteRow(n, true)).join('') : '<p class="empty">Share Google Drive links to notes, test papers and answer keys.</p>'}</div>
-  <div style="margin:14px 16px;display:flex;gap:10px;flex-wrap:wrap"><button class="btn sec2" style="flex:1" data-act="editbatch" data-id="${id}">${ic('clock')}Change timetable</button><button class="btn sec2" style="flex:1" data-act="extra" data-b="${id}">${ic('plus')}Add a class</button></div>`;
+  <div style="margin:14px 16px;display:flex;gap:10px;flex-wrap:wrap"><button class="btn sec2" style="flex:1" data-act="editbatch" data-id="${id}">${ic('clock')}Change timetable</button><button class="btn sec2" style="flex:1" data-act="extra" data-b="${id}">${ic('plus')}Add a class</button></div>
+  <div style="margin:0 16px 24px"><button class="btn ghost full" style="color:var(--coral)" data-act="delbatch" data-id="${id}">${ic('x')}Delete batch</button></div>`;
 }
 
 /* ================= sheets ================= */
@@ -1201,6 +1202,20 @@ const OPS = {
     for (const k in D.att) delete D.att[k][sid]; for (const k in D.scores) delete D.scores[k][sid]; D.hw.forEach(h => h.done = hwDone(h).filter(x => x !== sid));
     const b = B(st.b); if (b) { b.memberEmails = [...new Set(stuOf(b.id).flatMap(s => s.parentEmails))]; } saveDemo();
   },
+  async deleteBatch(id) {
+    if (FIRE) {
+      unlistenPrefix('b:' + id);
+      for (const sub of ['sessions', 'tests', 'notes', 'feed', 'board', 'keys', 'marks', 'homework']) {
+        const snap = await F.getDocs(F.collection(db, 'batches', id, sub));
+        for (let i = 0; i < snap.docs.length; i += 400) { const wb = F.writeBatch(db); snap.docs.slice(i, i + 400).forEach(d => wb.delete(d.ref)); await wb.commit(); }
+      }
+      await F.deleteDoc(SV_('batches', id));
+      for (const n in D._ || {}) if (D._[n] && D._[n][id]) { delete D._[n][id]; D[n] = Object.values(D._[n]).flat(); }
+      delete D.board[id]; delete ensured[id]; return;
+    }
+    D.batches = D.batches.filter(b => b.id !== id); D.sessions = D.sessions.filter(x => x.b !== id); D.tests = D.tests.filter(x => x.b !== id);
+    D.notes = D.notes.filter(x => x.b !== id); D.hw = D.hw.filter(x => x.b !== id); delete D.board[id]; saveDemo();
+  },
   async addHW(b, title, due) { if (FIRE) await F.addDoc(F.collection(db, 'batches', b, 'homework'), { title, due, done: {}, by: '' }); else { D.hw.push({ id: 'h' + (++D.n), b, title, due, done: [] }); saveDemo(); } },
   async delHW(h) { if (FIRE) await F.deleteDoc(SV_('batches', h.b, 'homework', h.id)); else { D.hw = D.hw.filter(x => x !== h); saveDemo(); } },
   async toggleHW(h, sid, on) {
@@ -1270,6 +1285,7 @@ const done = () => { if (!FIRE) render(); };
 
 /* ================= actions ================= */
 const A = {
+  close: () => closeSheet(),
   google: () => signInGoogle(),
   demologin: el => {
     const r = el.dataset.r, id = el.dataset.id;
@@ -1404,6 +1420,10 @@ const A = {
   editstu: el => sheetStudentForm(el.dataset.id),
   delstu: el => { const st = STU(el.dataset.id);
     openSheet(`<h3>Remove ${esc(st.name)}?</h3><p class="small">This deletes their attendance, marks and fee records from the app, and the parent and student lose access. Use it when a student leaves or a parent asks for deletion.</p><div class="btns"><button class="btn sec2" style="flex:1" data-act="student" data-id="${st.id}">Keep</button><button class="btn warn" style="flex:1" data-act="dodel" data-id="${st.id}">Remove</button></div>`); },
+  delbatch: el => { const b = B(el.dataset.id), n = stuOf(b.id).length;
+    if (n) return openSheet(`<h3>Delete ${esc(b.name)}?</h3><p class="small">This batch still has ${n} student${n === 1 ? '' : 's'}. Remove ${n === 1 ? 'them' : 'each of them'} first (open the student, then <b>Remove</b>), then delete the batch.</p><div class="btns"><button class="btn sec2 full" data-act="close">OK</button></div>`);
+    openSheet(`<h3>Delete ${esc(b.name)}?</h3><p class="small">This permanently deletes the batch with its timetable, classes, tests, notes and homework. It can't be undone.</p><div class="btns"><button class="btn sec2" style="flex:1" data-act="close">Keep it</button><button class="btn warn" style="flex:1" data-act="dodelbatch" data-id="${b.id}">Delete batch</button></div>`); },
+  dodelbatch: async el => { const b = B(el.dataset.id); try { await OPS.deleteBatch(b.id); closeSheet(); ui.batch = null; ui.view = 'batches'; done(); toast(`${b.name} deleted`); } catch (e) { fail(e); } },
   dodel: async el => { const st = STU(el.dataset.id); try { await OPS.removeStudent(st.id); closeSheet(); done(); toast(`${st.name} removed`); } catch (e) { fail(e); } },
   addstu: el => { if (!D.batches.length) return toast('Create a batch first'); sheetStudentForm(null, el.dataset.b || ui.batch); },
   savestu: async el => {
