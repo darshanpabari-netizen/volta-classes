@@ -835,7 +835,7 @@ function batchDetail(id) {
       return `<button class="row" data-act="marks" data-id="${t.id}"><div class="grow"><div class="a">${esc(t.title)}</div><div class="b">${fD(t.date)}, ${fT(t.start)} · out of ${t.max}</div></div>${tag}${ic('chev')}</button>`; }).join('') : '<p class="empty">No tests yet.</p>'; })()}</div>
   <div class="sec"><h2>Homework</h2></div><div class="card flush">${D.hw.filter(h => h.b === id).sort((a, c) => pd(c.due) - pd(a.due)).map(h => { const dn = hwDone(h).filter(x => ss.some(s => s.id === x)).length;
     return `<button class="row" data-act="hwview" data-id="${h.id}"><div class="grow"><div class="a">${esc(h.title)}</div><div class="b">Due ${fD(h.due)}</div></div><span class="pill ${ss.length && dn === ss.length ? 'p-up' : 'p-v'}">${dn}/${ss.length} done</span>${ic('chev')}</button>`; }).join('') || '<p class="empty">No homework set.</p>'}</div>
-  <div class="sec"><h2>Notes and papers</h2><button class="a" data-act="addnote" data-b="${id}">+ Add link</button></div>
+  <div class="sec"><h2>Notes and papers</h2><button class="a" data-act="addnote" data-b="${id}">+ Upload or link</button></div>
   <div class="card flush">${notes.length ? notes.map(n => noteRow(n, true)).join('') : '<p class="empty">Share Google Drive links to notes, test papers and answer keys.</p>'}</div>
   <div style="margin:14px 16px;display:flex;gap:10px;flex-wrap:wrap"><button class="btn sec2" style="flex:1" data-act="editbatch" data-id="${id}">${ic('clock')}Change timetable</button><button class="btn sec2" style="flex:1" data-act="extra" data-b="${id}">${ic('plus')}Add a class</button></div>
   <div style="margin:0 16px 24px"><button class="btn ghost full" style="color:var(--coral)" data-act="delbatch" data-id="${id}">${ic('x')}Delete batch</button></div>`;
@@ -1009,12 +1009,53 @@ function sheetHWView(id) {
   ${pend.length ? `<div class="btns"><button class="btn full" data-act="hwremind" data-id="${h.id}">${ic('send')}Remind the ${pend.length} who haven't finished</button></div>` : ''}
   <div class="btns"><button class="btn ghost" data-act="hwdel" data-id="${h.id}">Delete this homework</button></div>`);
 }
+/* ---- Google Drive upload (tutor only): files go to a "Volta Classes" folder in the tutor's Drive,
+   shared as "anyone with the link can view". Uses the drive.file scope, so Volta only sees files it created. */
+let gTok = null, gTokExp = 0, gisP = null;
+const loadGis = () => gisP || (gisP = new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = 'https://accounts.google.com/gsi/client'; sc.async = true; sc.onload = res; sc.onerror = () => { gisP = null; rej(new Error('Could not reach Google. Check the internet connection.')); }; document.head.appendChild(sc); }));
+function driveToken() {
+  if (gTok && Date.now() < gTokExp - 60000) return Promise.resolve(gTok);
+  if (!window.google || !google.accounts) return Promise.reject(new Error('Google is still loading. Tap Upload again.'));
+  return new Promise((res, rej) => {
+    google.accounts.oauth2.initTokenClient({ client_id: CFG.googleClientId, scope: 'https://www.googleapis.com/auth/drive.file', hint: U && U.email,
+      callback: r => { if (r.error) return rej(new Error('Drive access was not allowed.')); gTok = r.access_token; gTokExp = Date.now() + (r.expires_in || 3600) * 1000; res(gTok); },
+      error_callback: e => rej(new Error(e && e.type === 'popup_failed_to_open' ? 'Allow pop-ups for this site, then try again.' : 'Drive sign-in was closed.')) }).requestAccessToken({ prompt: '' });
+  });
+}
+async function gfetch(url, opt = {}) {
+  const r = await fetch(url, { ...opt, headers: { Authorization: 'Bearer ' + gTok, ...(opt.headers || {}) } });
+  if (r.status === 401) { gTok = null; throw new Error('Google sign-in expired. Tap Upload again.'); }
+  if (!r.ok) { const j = await r.json().catch(() => ({})); const m = (j.error && j.error.message) || 'Drive error ' + r.status; throw new Error(/has not been used|disabled/i.test(m) ? 'Google Drive is not switched on for Volta yet.' : m); }
+  return r;
+}
+async function voltaFolder() {
+  let id = lget('volta-drive-folder', '');
+  if (id) { const r = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}?fields=id,trashed`, { headers: { Authorization: 'Bearer ' + gTok } }); if (r.ok && !(await r.json()).trashed) return id; }
+  const q = encodeURIComponent("name='Volta Classes' and mimeType='application/vnd.google-apps.folder' and trashed=false");
+  const f = await (await gfetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id)&spaces=drive`)).json();
+  id = f.files && f.files[0] ? f.files[0].id : (await (await gfetch('https://www.googleapis.com/drive/v3/files?fields=id', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Volta Classes', mimeType: 'application/vnd.google-apps.folder' }) })).json()).id;
+  lset('volta-drive-folder', id); return id;
+}
+async function driveUpload(file, name, onp) {
+  const folder = await voltaFolder();
+  const init = await gfetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,webViewLink', { method: 'POST',
+    headers: { 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': file.type || 'application/octet-stream' }, body: JSON.stringify({ name, parents: [folder] }) });
+  const loc = init.headers.get('Location'); if (!loc) throw new Error('Drive did not accept the upload.');
+  const meta = await new Promise((res, rej) => { const x = new XMLHttpRequest(); x.open('PUT', loc); x.upload.onprogress = e => e.lengthComputable && onp && onp(e.loaded / e.total);
+    x.onload = () => x.status < 300 ? res(JSON.parse(x.responseText)) : rej(new Error('Upload failed (' + x.status + ').')); x.onerror = () => rej(new Error('Upload failed. Check the internet connection.')); x.send(file); });
+  await gfetch(`https://www.googleapis.com/drive/v3/files/${meta.id}/permissions`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ role: 'reader', type: 'anyone' }) });
+  return meta.webViewLink || `https://drive.google.com/file/d/${meta.id}/view`;
+}
 function sheetNote(bid, err) {
+  if (FIRE && CFG.googleClientId) loadGis().catch(() => {});
   const tests = D.tests.filter(t => t.b === bid).sort((a, c) => pd(c.date) - pd(a.date));
-  openSheet(`<h3>Add a link</h3><p class="small">Paste a Google Drive link. Set the file's sharing to "Anyone with the link" in Drive.</p>
+  openSheet(`<h3>Share notes</h3><p class="small">Upload a file straight from your phone or computer. Volta saves it to a <b>Volta Classes</b> folder in your Google Drive and shares it as "anyone with the link can view". Or paste a link you already have.</p>
+  <div class="grid2" style="margin-top:10px"><label class="chk" style="margin:0"><input type="radio" name="nmode" value="file" checked data-act="nmode"><span><b>Upload a file</b></span></label><label class="chk" style="margin:0"><input type="radio" name="nmode" value="link" data-act="nmode"><span><b>Paste a link</b></span></label></div>
   <label class="field"><span>Type</span><select id="nk" data-act="nkind"><option value="notes">Notes</option><option value="paper">Test paper</option><option value="key">Answer key (unlocks after the test)</option></select></label>
   <label class="field"><span>Title</span><input id="ntl" placeholder="e.g. Chapter 6 notes"></label>
-  <label class="field"><span>Link</span><input id="nu" type="url" placeholder="https://drive.google.com/..."></label>
+  <label class="field" id="nfw"><span>File (PDF, photo, Word and others, up to 50 MB)</span><input id="nfile" type="file" data-act="nfile" accept="application/pdf,image/*,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt"></label>
+  <label class="field" id="nuw" style="display:none"><span>Link</span><input id="nu" type="url" placeholder="https://drive.google.com/..."></label>
+  <div id="nprog" class="small" style="display:none;margin-top:8px"></div>
   <label class="field" id="ntw" style="display:none"><span>For test</span><select id="nte">${tests.map(t => `<option value="${t.id}">${esc(t.title)} · ${fD(t.date)}</option>`).join('') || '<option value="">No tests yet</option>'}</select></label>
   ${err ? `<div class="warnbox">${esc(err)}</div>` : ''}
   <div class="btns"><button class="btn full" data-act="savenote" data-b="${bid}">Share with batch</button></div>`);
@@ -1490,9 +1531,26 @@ const A = {
     try { await notify([...pend.map(s => 's:' + s.id), 'tutor'], 'Homework reminder', `${h.title} is due ${fD(h.due)}. Tick it off in Tasks once done.`, 'info'); closeSheet(); done(); } catch (e) { fail(e); } },
   addnote: el => sheetNote(el.dataset.b),
   nkind: el => { $('#ntw').style.display = el.value === 'key' ? '' : 'none'; },
+  nmode: el => { const f = el.value === 'file'; $('#nfw').style.display = f ? '' : 'none'; $('#nuw').style.display = f ? 'none' : ''; },
+  nfile: el => { const f = el.files && el.files[0]; if (f && !$('#ntl').value.trim()) $('#ntl').value = f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').slice(0, 80); },
   savenote: async el => {
-    const b = el.dataset.b, kind = $('#nk').value, title = $('#ntl').value.trim(), url = $('#nu').value.trim();
-    if (!title || !/^https?:\/\//.test(url)) return toast('Add a title and a link starting with https://');
+    const b = el.dataset.b, kind = $('#nk').value, title = $('#ntl').value.trim(), mode = (document.querySelector('input[name=nmode]:checked') || {}).value || 'link';
+    let url = $('#nu').value.trim();
+    if (!title) return toast('Add a title');
+    if (mode === 'file') {
+      const f = $('#nfile').files && $('#nfile').files[0];
+      if (!f) return toast('Choose a file to upload');
+      if (f.size > 50 * 1024 * 1024) return toast('That file is over 50 MB. Upload it to Drive yourself and paste the link.');
+      if (kind === 'key' && !D.tests.find(x => x.id === $('#nte').value)) return toast('Create the test first');
+      if (!FIRE) { url = URL.createObjectURL(f); }
+      else {
+        const pr = $('#nprog'); pr.style.display = ''; el.disabled = true;
+        try { pr.textContent = 'Connecting to your Google Drive…'; await driveToken();
+          pr.textContent = 'Uploading… 0%'; url = await driveUpload(f, f.name, x => { pr.textContent = `Uploading… ${Math.round(x * 100)}%`; }); pr.textContent = 'Uploaded. Sharing with the batch…'; }
+        catch (e) { el.disabled = false; pr.textContent = ''; pr.style.display = 'none'; return toast(e.message || 'Upload failed'); }
+      }
+    }
+    if (!/^(https?:|blob:)/.test(url)) return toast('Add a link starting with https://');
     const n = { kind, title, date: ymd(t0()) };
     if (kind === 'key') { const t = D.tests.find(x => x.id === $('#nte').value); if (!t) return toast('Create the test first'); n.test = t.id; n.date = t.date; n.unlockAt = sessEnd(t).getTime(); }
     try { await OPS.addNote(b, n, url); if (kind !== 'key') await notify(['b:' + b, 'tutor'], 'New notes', `${title} shared for ${bname(b)}.`, 'info'); closeSheet(); done(); toast(kind === 'key' ? 'Answer key saved. It unlocks after the test.' : 'Shared with the batch'); } catch (e) { fail(e); }
